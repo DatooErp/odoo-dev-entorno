@@ -1078,6 +1078,58 @@ def create_request(job, user, title, description, shas):
         worktree_remove(base, wt)
 
 
+def redo_request(job, sol):
+    """Vuelve a montar una solicitud pendiente sobre el main actual, en su misma
+    rama (el pull request se actualiza solo), la compila y repite la revisión."""
+    if not git_fetch():
+        raise RuntimeError("No se puede leer GitHub.")
+    remote = f"origin/{sol['branch']}"
+    if git("rev-parse", "--verify", "--quiet", remote, check=False).strip() == "":
+        raise RuntimeError(f"La rama {sol['branch']} ya no existe en GitHub.")
+    if git("rev-list", "--count", f"{remote}..origin/main").strip() == "0":
+        job.log("La solicitud ya está montada sobre el main actual: no hay nada que rehacer.")
+        return
+    user = sql("SELECT * FROM users WHERE id=?", (sol["user_id"],), one=True)
+    try:  # el frontend se compila con el puesto de quien solicitó; si ya no lo tiene, con el de Datoo
+        u = puesto(user)
+    except Exception:
+        u = puesto(sql("SELECT * FROM users WHERE role='datoo' AND slot IS NOT NULL ORDER BY id", one=True))
+    # Los commits originales, si siguen en el panel; si no, los que lleva la rama.
+    order = json.loads(sol["commits"] or "[]")
+    if not order or any(git("cat-file", "-t", c, check=False).strip() != "commit" for c in order):
+        order = [l.split(" ", 1)[0] for l in git("log", "--reverse", "--no-merges", "--format=%H %s",
+                                                 f"origin/main..{remote}").splitlines()
+                 if not l.endswith(": compilación del frontend")]
+    job.log(f"Rehaciendo {sol['branch']} con {len(order)} commits sobre el main actual...")
+    base, name, wt = worktree_add(f"{sol['login']}-h{sol['id']}", "origin/main")
+    try:
+        for sha in order:
+            try:
+                cherry_pick(job, wt, sha)
+            except RuntimeError as e:
+                files = str(e).split("Ficheros en conflicto: ", 1)[-1].split(". ", 1)[0]
+                raise RuntimeError(
+                    f"La solicitud choca con el main actual en el commit {sha[:8]} ({files}). No se ha cambiado "
+                    "nada. Trae main a desarrollo, márcala «a corregir» y que el usuario la adapte y vuelva a "
+                    "solicitar; o resuelve el conflicto al fusionar el pull request.")
+            job.log(f"  {sha[:8]} aplicado.")
+        if git("diff", "--name-only", "origin/main", "HEAD", wt=wt).strip() == "":
+            raise RuntimeError("Todo lo que lleva esta solicitud ya está en main: márcala «en producción».")
+        build_frontends(job, name, wt, u)
+        git("push", "--quiet", "--force", "origin", f"HEAD:refs/heads/{sol['branch']}", wt=wt)
+        job.log("Rama de la solicitud actualizada en GitHub; el pull request, si lo hay, se actualiza solo.")
+        state = request_state(user, wt)
+        sql("UPDATE solicitudes SET estado=? WHERE id=?", (json.dumps(state), sol["id"]))
+        for line in state_text(state).splitlines():
+            job.log(line)
+        try:
+            review_request(job, sol["id"], base, name, wt)
+        except Exception as e:
+            job.log(f"Aviso: la revisión automática no se ha completado: {e}")
+    finally:
+        worktree_remove(base, wt)
+
+
 # ------------------------------------------------------- revisión automática
 PROMPT_REVISION = """Eres el revisor técnico de Datoo para módulos de Odoo 16. Vas a revisar una
 solicitud de paso a producción hecha por un cliente desde su entorno de desarrollo.
@@ -2181,6 +2233,17 @@ def request_review():
             worktree_remove(base, wt)
 
     return job_redirect(start_job(f"Revisar la solicitud: {sol['title']}", run), url_for("panel.requests_page"))
+
+
+@bp.route("/solicitudes/rehacer", methods=["POST"])
+@solo_datoo
+def request_redo():
+    sol = sql("SELECT * FROM solicitudes WHERE id=?", (request.form.get("id", type=int),), one=True) or abort(404)
+    if sol["status"] != "pendiente" or not sol["branch"]:
+        flash("Solo se puede rehacer una solicitud pendiente que lleve código.", "error")
+        return redirect(url_for("panel.requests_page"))
+    return job_redirect(start_job(f"Rehacer sobre main la solicitud: {sol['title']}", lambda job: redo_request(job, sol)),
+                        url_for("panel.requests_page"))
 
 
 @bp.route("/solicitudes/retirar", methods=["POST"])

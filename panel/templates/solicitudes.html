@@ -75,6 +75,9 @@
         {% if es_datoo and r.branch %}
         <form method="post" action="{{ url_for('panel.request_review') }}" style="display:inline">
           <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ r.id }}"><button>Repetir revisión</button></form>
+        {% endif %}{% if es_datoo and r.branch and r.status == 'pendiente' %}
+        <form method="post" action="{{ url_for('panel.request_redo') }}" style="display:inline" title="Vuelve a montar la solicitud sobre el main actual, en su misma rama, y repite la revisión">
+          <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ r.id }}"><button>Rehacer sobre main</button></form>
         {% endif %}{% if es_datoo %}
         {% if r.pr_url %}<a class="btn" href="{{ r.pr_url }}" target="_blank" rel="noopener">Ver en GitHub</a>{% endif %}
         <form method="post" action="{{ url_for('panel.request_status') }}" class="row" style="justify-content:flex-end;margin-top:6px">

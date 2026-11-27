@@ -89,6 +89,12 @@ común y la rama iguales que `main`; antes sube lo que había a una rama
 `respaldo/<ENV_SLUG>-<fecha>` y guarda como parche los cambios sin confirmar).
 Las dos suben la rama de desarrollo a GitHub y reinician Odoo.
 
+Las solicitudes pendientes no dependen de la rama de desarrollo: cada una vive
+en su rama. Si `main` avanza después de solicitarla, «Rehacer sobre main»
+(Datoo, en cada solicitud pendiente) la vuelve a montar sobre el `main` actual
+en la misma rama, recompila los frontends y repite la revisión. Si choca con
+`main` no cambia nada y lo indica.
+
 **Solicitar paso a producción** toma los commits elegidos, los aplica sobre
 `main` en una rama `solicitud/<ENV_SLUG>-<usuario>-<n>` y la sube. Si hay
 `GITHUB_TOKEN`, abre el pull request. Si un commit depende de otros que no van
