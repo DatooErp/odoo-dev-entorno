@@ -87,7 +87,10 @@ lleva la rama de desarrollo y cuántos le faltan de `main`, y tiene dos acciones
 conflictos no cambia nada) y «Restablecer desarrollo a main» (deja la carpeta
 común y la rama iguales que `main`; antes sube lo que había a una rama
 `respaldo/<ENV_SLUG>-<fecha>` y guarda como parche los cambios sin confirmar).
-Las dos suben la rama de desarrollo a GitHub y reinician Odoo.
+Las dos suben la rama de desarrollo a GitHub, actualizan en cada base de datos
+los módulos instalados que cambian y reinician Odoo. El panel anota hasta qué
+commit está al día cada base de datos; «Poner al día las bases de datos» hace
+solo esa actualización, y la restauración desde producción también la anota.
 
 Las solicitudes pendientes no dependen de la rama de desarrollo: cada una vive
 en su rama. Si `main` avanza después de solicitarla, «Rehacer sobre main»

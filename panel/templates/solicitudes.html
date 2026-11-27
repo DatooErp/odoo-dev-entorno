@@ -101,10 +101,17 @@
     <span class="tag {{ 'warn' if behind }}">{{ behind }} de main</span>.</p>
   {% endif %}
   <h2 style="margin-top:14px">Traer main a desarrollo</h2>
-  <p class="small muted">Incorpora a <span class="mono">{{ branch }}</span> lo nuevo de <span class="mono">main</span> y conserva lo que hay en desarrollo. Hazlo después de publicar en main: lo ya publicado deja de aparecer como pendiente. Si hay conflictos no cambia nada y lo indica. Reinicia Odoo.</p>
+  <p class="small muted">Incorpora a <span class="mono">{{ branch }}</span> lo nuevo de <span class="mono">main</span> y conserva lo que hay en desarrollo. Hazlo después de publicar en main: lo ya publicado deja de aparecer como pendiente. Si hay conflictos no cambia nada y lo indica. Al terminar actualiza los módulos que cambian en cada base de datos y reinicia Odoo.</p>
   <form method="post" action="{{ url_for('panel.merge_main') }}"><input type="hidden" name="_csrf" value="{{ csrf }}"><button class="primary">Traer main a desarrollo</button></form>
+  <h2 style="margin-top:18px">Módulos de las bases de datos</h2>
+  <p class="small muted">Actualiza en cada base de datos los módulos instalados cuyo código confirmado ha cambiado en desarrollo desde la última vez. «Traer main» y «Restablecer» ya lo hacen al terminar; úsalo si falló o si el código cambió por otra vía. Reinicia Odoo.</p>
+  {% for db, mods in stale.items() %}
+  <p class="small"><span class="mono">{{ db }}</span>:
+    {% if mods %}<span class="tag warn">{{ mods|length }} por actualizar</span> <span class="muted">{{ mods|join(', ') }}</span>{% else %}<span class="tag">al día</span>{% endif %}</p>
+  {% endfor %}
+  <form method="post" action="{{ url_for('panel.update_dbs') }}"><input type="hidden" name="_csrf" value="{{ csrf }}"><button>Poner al día las bases de datos</button></form>
   <h2 style="margin-top:18px">Restablecer desarrollo a main</h2>
-  <p class="small muted">Deja <span class="mono">{{ branch }}</span> exactamente como <span class="mono">main</span>: los commits propios de desarrollo y los cambios sin confirmar salen de la carpeta común. Antes se guarda todo en GitHub, en una rama <span class="mono">respaldo/…</span>. Las solicitudes ya enviadas no se pierden: cada una tiene su propia rama. Afecta a todos los usuarios y reinicia Odoo.</p>
+  <p class="small muted">Deja <span class="mono">{{ branch }}</span> exactamente como <span class="mono">main</span>: los commits propios de desarrollo y los cambios sin confirmar salen de la carpeta común. Antes se guarda todo en GitHub, en una rama <span class="mono">respaldo/…</span>. Las solicitudes ya enviadas no se pierden: cada una tiene su propia rama. Afecta a todos los usuarios; actualiza los módulos que cambian y reinicia Odoo.</p>
   <form method="post" action="{{ url_for('panel.reset_dev') }}" class="row">
     <input type="hidden" name="_csrf" value="{{ csrf }}">
     <input type="text" name="confirm" placeholder="Escribe restablecer para confirmar" required autocomplete="off" style="width:280px">

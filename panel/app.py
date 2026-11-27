@@ -194,6 +194,8 @@ def init_db():
     cols = {r["name"] for r in sql("PRAGMA table_info(solicitudes)")}
     sql("""CREATE TABLE IF NOT EXISTS lineas_base (
              db TEXT PRIMARY KEY, modules TEXT NOT NULL, fecha TEXT)""")
+    # Commit de desarrollo hasta el que cada base de datos tiene actualizados sus módulos.
+    sql("CREATE TABLE IF NOT EXISTS aplicado (db TEXT PRIMARY KEY, sha TEXT NOT NULL, fecha TEXT)")
     for col in ("report", "verdict", "reviewed", "estado"):
         if col not in cols:
             sql(f"ALTER TABLE solicitudes ADD COLUMN {col} TEXT")
@@ -802,6 +804,47 @@ def changed_modules(u, base="origin/main"):
     files = git("diff", "--name-only", base, "refs/dev/head").splitlines() + worktree_changes(u)
     mods = {f.split("/", 1)[0] for f in files if "/" in f and "/node_modules/" not in f}
     return sorted(m for m in mods if os.path.isfile(os.path.join(REPO, m, "__manifest__.py")))
+
+
+def pending_updates(db, head="refs/dev/head"):
+    """Módulos instalados en db cuyo código ha cambiado desde la última vez que
+    se puso al día. Si no consta cuándo fue, todos los instalados del repositorio."""
+    row = sql("SELECT sha FROM aplicado WHERE db=?", (db,), one=True)
+    sha = row["sha"] if row else ""
+    if sha and git("cat-file", "-t", sha, check=False).strip() == "commit":
+        mods = {f.split("/", 1)[0] for f in git("diff", "--name-only", sha, head).splitlines() if "/" in f}
+    else:
+        mods = set(git("ls-tree", "-d", "--name-only", head).split())
+    mods = {m for m in mods if git("ls-tree", "--name-only", head, m + "/__manifest__.py", check=False).strip()}
+    return sorted(mods & installed_modules(db))
+
+
+def mark_applied(db, head="refs/dev/head"):
+    sql("INSERT OR REPLACE INTO aplicado (db,sha,fecha) VALUES (?,?,?)", (db, git("rev-parse", head).strip(), now()))
+
+
+def apply_updates(job):
+    """Actualiza en cada base de datos los módulos instalados cuyo código ha
+    cambiado en desarrollo desde la última vez. Odoo se reinicia aparte."""
+    failed = []
+    for db in sorted(known_dbs()):
+        mods = pending_updates(db)
+        if not mods:
+            job.log(f"{db}: ningún módulo instalado ha cambiado.")
+            mark_applied(db)
+            continue
+        job.log(f"{db}: actualizando {', '.join(mods)}...")
+        try:
+            odoo_exec(job, ["odoo", "-d", db, "-u", ",".join(mods), "--stop-after-init", "--no-http",
+                            "--workers=0", "--max-cron-threads=0", "--log-level=warn"])
+            mark_applied(db)
+            job.log(f"{db}: módulos actualizados.")
+        except Exception as e:
+            failed.append(db)
+            job.log(f"{db}: la actualización ha fallado: {e}")
+    if failed:
+        raise RuntimeError(f"No se han podido actualizar los módulos en: {', '.join(failed)}. "
+                           "Revisa el error más arriba; el resto de bases de datos sí está al día.")
 
 
 def worktree_add(prefix, rev):
@@ -1615,6 +1658,7 @@ def restore_from_production(job, target, path=None, u=None):
     odoo_restart(job)
     sql("INSERT OR REPLACE INTO lineas_base (db,modules,fecha) VALUES (?,?,?)",
         (target, json.dumps(sorted(baseline)), now()))
+    mark_applied(target)
     job.log(f"{target} es ahora una copia de producción con los cambios de desarrollo aplicados.")
 
 
@@ -2180,8 +2224,14 @@ def requests_page():
                                              "origin/main...refs/dev/head").split())
     except Exception:
         pass
+    stale = {}
+    if es_datoo():
+        try:
+            stale = {db: pending_updates(db) for db in sorted(known_dbs())}
+        except Exception:
+            pass
     return render_template("solicitudes.html", commits=commits, dirty=dirty, error=error, reqs=reqs, reused=reused,
-                           branch=DEV_BRANCH, has_token=bool(GITHUB_TOKEN), ahead=ahead, behind=behind)
+                           branch=DEV_BRANCH, has_token=bool(GITHUB_TOKEN), ahead=ahead, behind=behind, stale=stale)
 
 
 @bp.route("/solicitudes/crear", methods=["POST"])
@@ -2311,8 +2361,10 @@ def merge_main():
             git("push", "--quiet", "--force", "origin", f"refs/dev/head:refs/heads/{DEV_BRANCH}")
         except Exception as e:
             job.log(f"Aviso: no se pudo subir {DEV_BRANCH} a GitHub: {e}")
-        odoo_restart(job)
-        job.log("Recuerda actualizar en las bases de datos los módulos que hayan cambiado.")
+        try:
+            apply_updates(job)
+        finally:
+            odoo_restart(job)
 
     return job_redirect(start_job(f"Traer main a {DEV_BRANCH}", run), url_for("panel.requests_page"))
 
@@ -2368,9 +2420,28 @@ def reset_dev():
             if orphan:
                 job.log(f"Aviso: {db} tiene instalados módulos cuyo código ya no está: {', '.join(orphan)}. "
                         "Desinstálalos o restaura esa base de datos desde producción.")
-        odoo_restart(job)
+        try:
+            apply_updates(job)
+        finally:
+            odoo_restart(job)
 
     return job_redirect(start_job(f"Restablecer {DEV_BRANCH} a main", run), url_for("panel.requests_page"))
+
+
+@bp.route("/solicitudes/poner-al-dia", methods=["POST"])
+@solo_datoo
+def update_dbs():
+    u = puesto()
+
+    def run(job):
+        dev_sync(u)
+        try:
+            apply_updates(job)
+        finally:
+            odoo_restart(job)
+
+    return job_redirect(start_job("Poner al día los módulos de las bases de datos", run),
+                        url_for("panel.requests_page"))
 
 
 @bp.route("/usuarios")
