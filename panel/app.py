@@ -2122,8 +2122,14 @@ def requests_page():
         reused = reused_modules(g.user)
     except Exception:
         reused = {}
+    ahead = behind = None
+    try:
+        behind, ahead = (int(x) for x in git("rev-list", "--left-right", "--count",
+                                             "origin/main...refs/dev/head").split())
+    except Exception:
+        pass
     return render_template("solicitudes.html", commits=commits, dirty=dirty, error=error, reqs=reqs, reused=reused,
-                           branch=DEV_BRANCH, has_token=bool(GITHUB_TOKEN))
+                           branch=DEV_BRANCH, has_token=bool(GITHUB_TOKEN), ahead=ahead, behind=behind)
 
 
 @bp.route("/solicitudes/crear", methods=["POST"])
@@ -2237,9 +2243,71 @@ def merge_main():
                                    "sin confirmar en los mismos ficheros.")
         finally:
             shutil.rmtree(path, ignore_errors=True)
-        job.log("Recuerda actualizar en la base de datos los módulos que hayan cambiado.")
+        try:  # la rama de desarrollo en GitHub queda igual que la carpeta común
+            dev_sync(u)
+            git("push", "--quiet", "--force", "origin", f"refs/dev/head:refs/heads/{DEV_BRANCH}")
+        except Exception as e:
+            job.log(f"Aviso: no se pudo subir {DEV_BRANCH} a GitHub: {e}")
+        odoo_restart(job)
+        job.log("Recuerda actualizar en las bases de datos los módulos que hayan cambiado.")
 
     return job_redirect(start_job(f"Traer main a {DEV_BRANCH}", run), url_for("panel.requests_page"))
+
+
+@bp.route("/solicitudes/restablecer", methods=["POST"])
+@solo_datoo
+def reset_dev():
+    if request.form.get("confirm", "").strip().lower() != "restablecer":
+        flash("Para restablecer la rama de desarrollo, escribe «restablecer» en la casilla.", "error")
+        return redirect(url_for("panel.requests_page"))
+    u = puesto()
+
+    def run(job):
+        """Deja la carpeta común y la rama de desarrollo exactamente como main.
+        Antes guarda en GitHub lo que había, para poder recuperarlo."""
+        if not git_fetch():
+            raise RuntimeError("No se puede leer GitHub.")
+        dev_sync(u)
+        stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+        backup = f"respaldo/{ENV_SLUG}-{stamp}"
+        git("push", "--quiet", "origin", f"refs/dev/head:refs/heads/{backup}")
+        job.log(f"Lo que había en desarrollo queda guardado en GitHub, en la rama {backup}.")
+        only_dev = (set(git("ls-tree", "--name-only", "refs/dev/head").split())
+                    - set(git("ls-tree", "--name-only", "origin/main").split()))
+        lost = git("log", "--no-merges", "--format=  %h %an: %s", "origin/main..refs/dev/head").strip()
+        if lost:
+            job.log("Commits que salen de desarrollo:")
+            job.log(lost)
+        path, inner, _name = exchange_dir("restablecer")
+        try:  # main viaja a la carpeta común en un fichero; el cambio se hace allí
+            git("bundle", "create", os.path.join(path, "main.bundle"), "refs/remotes/origin/main")
+            os.chmod(os.path.join(path, "main.bundle"), 0o664)
+            code, out = sandbox(["sh", "-c", f"umask 002; git diff HEAD > {inner}/sin-confirmar.patch; "
+                                 f"git fetch --quiet {inner}/main.bundle "
+                                 "+refs/remotes/origin/main:refs/remotes/origin/main "
+                                 "&& git reset --hard refs/remotes/origin/main"], u, timeout=300)
+            job.log(out.strip()[-600:])
+            if code != 0:
+                raise RuntimeError("No se ha podido restablecer la carpeta común.")
+            patch = os.path.join(path, "sin-confirmar.patch")
+            if os.path.isfile(patch) and os.path.getsize(patch):
+                keep = os.path.join(DATA_DIR, "respaldos")
+                os.makedirs(keep, exist_ok=True)
+                shutil.copy(patch, os.path.join(keep, f"sin-confirmar-{stamp}.patch"))
+                job.log(f"Había cambios sin confirmar: guardados en el panel como sin-confirmar-{stamp}.patch.")
+        finally:
+            shutil.rmtree(path, ignore_errors=True)
+        dev_sync(u)
+        git("push", "--quiet", "--force", "origin", f"refs/dev/head:refs/heads/{DEV_BRANCH}")
+        job.log(f"{DEV_BRANCH} es ahora igual que main, en la carpeta común y en GitHub.")
+        for db in sorted(known_dbs()):  # módulos que solo existían en desarrollo y siguen instalados
+            orphan = sorted(installed_modules(db) & only_dev)
+            if orphan:
+                job.log(f"Aviso: {db} tiene instalados módulos cuyo código ya no está: {', '.join(orphan)}. "
+                        "Desinstálalos o restaura esa base de datos desde producción.")
+        odoo_restart(job)
+
+    return job_redirect(start_job(f"Restablecer {DEV_BRANCH} a main", run), url_for("panel.requests_page"))
 
 
 @bp.route("/usuarios")

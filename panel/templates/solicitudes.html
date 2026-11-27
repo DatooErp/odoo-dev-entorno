@@ -91,10 +91,23 @@
 </div>
 {% if es_datoo %}
 <div class="card">
-  <h2>Mantener desarrollo al día</h2>
-  <p class="small muted">Después de pasar cambios a producción, incorpora <span class="mono">main</span> a <span class="mono">{{ branch }}</span> para que los cambios ya publicados dejen de aparecer como pendientes.</p>
-  <form method="post" action="{{ url_for('panel.merge_main') }}"><input type="hidden" name="_csrf" value="{{ csrf }}"><button>Traer main a desarrollo</button></form>
-  {% if not has_token %}<p class="small muted">Sin token de GitHub configurado: el panel sube la rama de cada solicitud y el pull request se abre desde «Ver en GitHub».</p>{% endif %}
+  <h2>Rama de desarrollo y main</h2>
+  {% if ahead is not none %}
+  <p><span class="mono">{{ branch }}</span> lleva
+    <span class="tag {{ 'warn' if ahead }}">{{ ahead }} commits propios</span> y le faltan
+    <span class="tag {{ 'warn' if behind }}">{{ behind }} de main</span>.</p>
+  {% endif %}
+  <h2 style="margin-top:14px">Traer main a desarrollo</h2>
+  <p class="small muted">Incorpora a <span class="mono">{{ branch }}</span> lo nuevo de <span class="mono">main</span> y conserva lo que hay en desarrollo. Hazlo después de publicar en main: lo ya publicado deja de aparecer como pendiente. Si hay conflictos no cambia nada y lo indica. Reinicia Odoo.</p>
+  <form method="post" action="{{ url_for('panel.merge_main') }}"><input type="hidden" name="_csrf" value="{{ csrf }}"><button class="primary">Traer main a desarrollo</button></form>
+  <h2 style="margin-top:18px">Restablecer desarrollo a main</h2>
+  <p class="small muted">Deja <span class="mono">{{ branch }}</span> exactamente como <span class="mono">main</span>: los commits propios de desarrollo y los cambios sin confirmar salen de la carpeta común. Antes se guarda todo en GitHub, en una rama <span class="mono">respaldo/…</span>. Las solicitudes ya enviadas no se pierden: cada una tiene su propia rama. Afecta a todos los usuarios y reinicia Odoo.</p>
+  <form method="post" action="{{ url_for('panel.reset_dev') }}" class="row">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <input type="text" name="confirm" placeholder="Escribe restablecer para confirmar" required autocomplete="off" style="width:280px">
+    <button class="danger">Restablecer desarrollo a main</button>
+  </form>
+  {% if not has_token %}<p class="small muted" style="margin-top:14px">Sin token de GitHub configurado: el panel sube la rama de cada solicitud y el pull request se abre desde «Ver en GitHub».</p>{% endif %}
 </div>
 {% endif %}
 {% endblock %}

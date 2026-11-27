@@ -62,7 +62,7 @@ Los usuarios se dan de alta desde el panel (perfil Datoo). El primero,
 | Solicitar el paso a producción de sus commits | sí | sí, de cualquiera |
 | Crear, duplicar, copiar y eliminar bases de datos; archivo de copias | no | sí |
 | Usuarios y sus bases de datos; origen de producción de cada una | no | sí |
-| Estado de las solicitudes; traer `main` a desarrollo | no | sí |
+| Estado de las solicitudes; traer `main` a desarrollo; restablecer desarrollo a `main` | no | sí |
 
 **Refrescar la base de datos de la empresa.** Datoo sube un zip de Odoo o un
 dump de PostgreSQL en Copias (o lo deja en la carpeta `entrada/` del servidor
@@ -80,6 +80,14 @@ entrega el volcado de las bases de datos permitidas y el commit desplegado.
 Con el origen configurado, los usuarios de esa base de datos tienen el botón.
 El volcado va sin adjuntos y los módulos se reaplican comparando con el commit
 que tiene producción, que puede ir por detrás de `main`.
+
+**Desarrollo y `main`.** En Solicitudes, Datoo ve cuántos commits propios
+lleva la rama de desarrollo y cuántos le faltan de `main`, y tiene dos acciones:
+«Traer main a desarrollo» (merge: conserva lo que hay en desarrollo; si hay
+conflictos no cambia nada) y «Restablecer desarrollo a main» (deja la carpeta
+común y la rama iguales que `main`; antes sube lo que había a una rama
+`respaldo/<ENV_SLUG>-<fecha>` y guarda como parche los cambios sin confirmar).
+Las dos suben la rama de desarrollo a GitHub y reinician Odoo.
 
 **Solicitar paso a producción** toma los commits elegidos, los aplica sobre
 `main` en una rama `solicitud/<ENV_SLUG>-<usuario>-<n>` y la sube. Si hay
