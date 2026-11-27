@@ -42,7 +42,8 @@ con su dominio. En ese caso hay que tener presente lo que **no** se separa:
   cualquier usuario se ejecuta en el mismo proceso que el de los demás.
 - El código y la rama son comunes: los asistentes ven todos los módulos.
 - El túnel cierra desde fuera el gestor, el selector y el listado de bases de
-  datos de Odoo; cada usuario entra a las suyas desde el panel. Aun así, el
+  datos de Odoo; cada usuario entra a las suyas desde el panel. Quien abre la
+  dirección de Odoo sin indicar base de datos es redirigido al panel. Aun así, el
   nombre de una base de datos se puede averiguar con una llamada técnica a
   Odoo, y quien tenga un usuario válido en ella podría entrar.
 

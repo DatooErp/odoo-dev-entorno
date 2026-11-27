@@ -9,6 +9,10 @@ ingress:
     service: http://web:8072
   # Gestor, selector y listado de bases de datos: cerrados desde fuera. Cada
   # usuario entra a las suyas desde el panel.
+  # El selector no se muestra: el panel lo recibe y redirige a su portada.
+  - hostname: desarrollo.example.com
+    path: ^/web/database/selector
+    service: http://panel:8000
   - hostname: desarrollo.example.com
     path: ^/web/database
     service: http_status:403

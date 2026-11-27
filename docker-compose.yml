@@ -58,6 +58,7 @@ services:
       - ODOO_MASTER_PASSWORD=${ODOO_MASTER_PASSWORD}
       - PGPASSWORD=${PG_PASSWORD}
       - PUBLIC_URL=${PUBLIC_URL:-}
+      - PANEL_PUBLIC_URL=${PANEL_PUBLIC_URL:-}
       - ENV_NAME=${ENV_NAME:-Entorno de desarrollo}
       - DEV_DB=${DEV_DB:-}
       - ENV_SLUG=${ENV_SLUG:-entorno}

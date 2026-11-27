@@ -58,6 +58,7 @@ SOURCE_DIR = env("SOURCE_DIR", "")          # copias de producción (solo lectur
 DATA_DIR = env("DATA_DIR", "/data")
 REPOS_DIR = env("REPOS_DIR", "/repos")
 PUBLIC_URL = env("PUBLIC_URL", "")
+PANEL_PUBLIC_URL = env("PANEL_PUBLIC_URL", "")   # dirección pública del propio panel
 ENV_NAME = env("ENV_NAME", "Entorno de desarrollo")
 ENV_SLUG = env("ENV_SLUG", "entorno")
 DEV_BRANCH = f"desarrollo/{ENV_SLUG}"
@@ -2649,6 +2650,16 @@ def job_json(jid):
     if job.user not in {r["login"] for r in peers()}:
         abort(404)
     return jsonify(status=job.status, ended=job.ended, note=job.note, log="\n".join(job.lines))
+
+
+@app.route("/web/database/selector")
+def odoo_selector():
+    """El túnel envía aquí el selector de bases de datos de Odoo, que está
+    cerrado desde fuera: quien entra a Odoo sin indicar base de datos acaba en
+    el panel, que es donde se elige."""
+    if PANEL_PUBLIC_URL:
+        return redirect(PANEL_PUBLIC_URL)
+    return ("Entra a tu base de datos desde el panel del entorno.", 403)
 
 
 init_db()
