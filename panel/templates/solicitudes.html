@@ -15,10 +15,11 @@
     <table>
       <tr><th></th><th>Cambio</th><th>Autor</th><th>Fecha</th><th></th></tr>
       {% for c in commits %}
-      {% set can = (c.mine or es_datoo) and not c.asked %}
+      {% set can = (c.mine or es_datoo) and (not c.asked or c.discarded) %}
       <tr>
         <td>{% if can %}<input type="checkbox" name="sha" value="{{ c.sha }}" {{ 'checked' if c.mine }}>{% endif %}</td>
-        <td>{{ c.subject }} <span class="mono small muted">{{ c.short }}</span></td>
+        <td><a href="{{ url_for('panel.commit_view', sha=c.sha) }}">{{ c.subject }}</a> <span class="mono small muted">{{ c.short }}</span>
+          {% if c.st %}<br><span class="small muted">{{ c.st.mods|join(', ') }} · {{ c.st.files }} ficheros · <span style="color:#1a7f37">+{{ c.st.add }}</span> <span style="color:#b42318">−{{ c.st.rem }}</span></span>{% endif %}</td>
         <td class="small">{{ c.name }}</td><td class="small">{{ c.date }}</td>
         <td class="num">{% if c.discarded %}<span class="tag err">Descartado: hay que deshacerlo</span>{% elif c.asked %}<span class="tag warn">Solicitado</span>{% elif c.mine %}<span class="tag ok">Tuyo</span>{% endif %}</td>
       </tr>
@@ -30,6 +31,13 @@
       <label for="description">Descripción para Datoo</label>
       <textarea id="description" name="description" rows="4" placeholder="Qué se ha cambiado, cómo probarlo y qué hay que tener en cuenta"></textarea>
       <div><button class="primary">Solicitar paso a producción</button></div>
+    </div>
+    <div style="margin-top:18px;border-top:1px solid #e3e5e8;padding-top:12px">
+      <p class="small muted" style="margin:0 0 8px">Otras acciones sobre los cambios marcados, sin solicitud. «Eliminar» los deshace en desarrollo (queda en el historial) y reinicia Odoo{% if es_datoo %}; «Subir a main» los aplica sobre <span class="mono">main</span>, compila los frontends, sube <span class="mono">main</span> a GitHub sin revisión automática y lo trae a desarrollo{% endif %}.</p>
+      <div class="row">
+        {% if es_datoo %}<button formaction="{{ url_for('panel.commits_publish') }}" formnovalidate onclick="return confirm('¿Subir a main los cambios marcados, sin solicitud ni revisión automática?')">Subir a main</button>{% endif %}
+        <button class="danger" formaction="{{ url_for('panel.commits_remove') }}" formnovalidate onclick="return confirm('¿Eliminar de desarrollo los cambios marcados? Se deshacen para todos los usuarios.')">Eliminar de desarrollo</button>
+      </div>
     </div>
   </form>
   {% else %}

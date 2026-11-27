@@ -1,0 +1,24 @@
+{% extends "base.html" %}{% block title %}{{ c.subject }}{% endblock %}
+{% block body %}
+<h1>{{ c.subject }}</h1>
+<p class="lead">{{ c.name }} · {{ c.date }} · <span class="mono">{{ c.short }}</span>
+  {% if c.discarded %}<span class="tag err">Descartado: hay que deshacerlo</span>{% elif c.asked %}<span class="tag warn">Solicitado</span>{% else %}<span class="tag">Pendiente, sin solicitar</span>{% endif %}</p>
+{% if body %}<div class="card"><p style="white-space:pre-wrap;margin:0">{{ body }}</p></div>{% endif %}
+<div class="card">
+  <h2>Resumen</h2>
+  {% if st %}<p>Módulos: {% for m in st.mods %}<span class="tag">{{ m }}</span> {% endfor %} · {{ st.files }} ficheros · <span style="color:#1a7f37">+{{ st.add }}</span> <span style="color:#b42318">−{{ st.rem }}</span></p>{% endif %}
+  <table>
+    <tr><th>Fichero</th><th class="num">Añadidas</th><th class="num">Quitadas</th></tr>
+    {% for f in files %}
+    <tr><td class="mono small" style="word-break:break-all">{{ f.path }}{% if f.build %} <span class="tag">compilado</span>{% endif %}</td><td class="num">{{ f.add }}</td><td class="num">{{ f.rem }}</td></tr>
+    {% endfor %}
+  </table>
+</div>
+<div class="card">
+  <h2>Cambios</h2>
+  <pre class="log">{{ diff }}</pre>
+  {% if cut %}<p class="small muted">El cambio es muy grande y se muestra solo el principio.</p>{% endif %}
+  <p class="small muted">No se muestran los ficheros compilados de los frontends.</p>
+</div>
+<p><a class="btn" href="{{ url_for('panel.requests_page') }}">Volver a solicitudes</a></p>
+{% endblock %}

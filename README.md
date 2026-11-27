@@ -92,6 +92,15 @@ los módulos instalados que cambian y reinician Odoo. El panel anota hasta qué
 commit está al día cada base de datos; «Poner al día las bases de datos» hace
 solo esa actualización, y la restauración desde producción también la anota.
 
+**Cambios pendientes sin solicitud.** La lista de cambios pendientes muestra de
+cada commit los módulos que toca, los ficheros y las líneas, y enlaza a su
+detalle con el diff. Sobre los commits marcados, además de solicitar, se puede:
+«Eliminar de desarrollo» (su autor o Datoo; `git revert` en la carpeta común,
+todos o ninguno) y «Subir a main» (solo Datoo: los aplica sobre `main`, compila
+los frontends, sube `main` a GitHub sin forzar y sin revisión automática, lo
+trae a desarrollo y lo deja registrado como solicitud «en producción»). Es la
+única acción del panel que escribe en `main`.
+
 Las solicitudes pendientes no dependen de la rama de desarrollo: cada una vive
 en su rama. Si `main` avanza después de solicitarla, «Rehacer sobre main»
 (Datoo, en cada solicitud pendiente) la vuelve a montar sobre el `main` actual

@@ -771,14 +771,41 @@ def pending_commits():
         m = re.search(r"^\s*([0-9a-f]{40}) .*?This reverts commit ([0-9a-f]{40})", entry, re.S)
         if m:
             undone.update(m.groups())
+    # Lo que ya está en main aplicado por el panel (cherry-pick -x) tampoco está pendiente,
+    # aunque después se haya traído main a desarrollo.
+    in_main = set(re.findall(r"\(cherry picked from commit ([0-9a-f]{40})\)", git(
+        "log", "-n", "5000", "--grep=cherry picked from commit", "--format=%b", "origin/main")))
     commits = []
     for line in out.splitlines():
         sha, name, email, date, subject = line.split("|", 4)
-        if sha in undone:
+        if sha in undone or sha in in_main:
             continue
         commits.append(dict(sha=sha, short=sha[:8], name=name, email=email.lower(), date=date, subject=subject,
                             asked=sha in asked or sha in discarded, discarded=sha in discarded))
     return commits
+
+
+def commit_stats(shas):
+    """Resumen de cada commit: módulos que toca, ficheros y líneas, sin contar
+    los ficheros generados."""
+    stats = {}
+    if not shas:
+        return stats
+    cur = None
+    for line in git("log", "--no-walk", "--numstat", "--format=@%H", *shas).splitlines():
+        if line.startswith("@"):
+            cur = stats.setdefault(line[1:], dict(mods=[], files=0, add=0, rem=0))
+        elif cur is not None and line.count("\t") >= 2:
+            add, rem, path = line.split("\t", 2)
+            if is_build(path):
+                continue
+            cur["files"] += 1
+            cur["add"] += int(add) if add.isdigit() else 0
+            cur["rem"] += int(rem) if rem.isdigit() else 0
+            mod = path.split("/", 1)[0] if "/" in path else "(raíz)"
+            if mod not in cur["mods"]:
+                cur["mods"].append(mod)
+    return stats
 
 
 def is_build(path):
@@ -1119,6 +1146,109 @@ def create_request(job, user, title, description, shas):
             job.log(f"Aviso: la revisión automática no se ha completado: {e}")
     finally:
         worktree_remove(base, wt)
+
+
+def bring_main(job, u):
+    """Incorpora main a la rama de desarrollo, en la carpeta común, sube la
+    rama a GitHub y pone al día las bases de datos."""
+    if not git_fetch():
+        raise RuntimeError("No se puede leer GitHub.")
+    path, inner, _name = exchange_dir("main")
+    try:  # main viaja a la carpeta común en un fichero; el merge se hace allí
+        git("bundle", "create", os.path.join(path, "main.bundle"), "refs/remotes/origin/main")
+        os.chmod(os.path.join(path, "main.bundle"), 0o664)
+        job.log(f"Incorporando main a {DEV_BRANCH}...")
+        code, out = sandbox(["sh", "-c", f"git fetch --quiet {inner}/main.bundle "
+                             "+refs/remotes/origin/main:refs/remotes/origin/main "
+                             "&& git merge --no-edit refs/remotes/origin/main"], u, timeout=300)
+        job.log(out.strip()[-1500:])
+        if code != 0:
+            sandbox(["git", "merge", "--abort"], u)
+            raise RuntimeError("main no se puede incorporar automáticamente: hay conflictos o cambios "
+                               "sin confirmar en los mismos ficheros.")
+    finally:
+        shutil.rmtree(path, ignore_errors=True)
+    push_dev(job, u)
+    try:
+        apply_updates(job)
+    finally:
+        odoo_restart(job)
+
+
+def push_dev(job, u):
+    """La rama de desarrollo en GitHub queda igual que la carpeta común."""
+    try:
+        dev_sync(u)
+        git("push", "--quiet", "--force", "origin", f"refs/dev/head:refs/heads/{DEV_BRANCH}")
+    except Exception as e:
+        job.log(f"Aviso: no se pudo subir {DEV_BRANCH} a GitHub: {e}")
+
+
+def publish_commits(job, user, shas):
+    """Datoo sube commits de desarrollo directamente a main, sin solicitud:
+    los aplica sobre main, compila los frontends, sube main y lo trae a desarrollo."""
+    u = puesto(user)
+    if not git_fetch():
+        raise RuntimeError("No se puede leer GitHub.")
+    dev_sync(u)
+    order = [l for l in git("rev-list", "--reverse", "origin/main..refs/dev/head").split() if l in set(shas)]
+    if not order:
+        raise RuntimeError("No hay commits que subir.")
+    job.log(f"Aplicando {len(order)} commits sobre main...")
+    base, name, wt = worktree_add(f"main-{user['login']}", "origin/main")
+    try:
+        for sha in order:
+            cherry_pick(job, wt, sha)
+            job.log(f"  {sha[:8]} aplicado.")
+        if git("diff", "--name-only", "origin/main", "HEAD", wt=wt).strip() == "":
+            raise RuntimeError("Esos cambios ya están en main.")
+        build_frontends(job, name, wt, u)
+        state = request_state(user, wt)
+        subjects = git("log", "--reverse", "--format=%s (%an)", "origin/main..HEAD", wt=wt).strip()
+        # Sin forzar: si main ha cambiado entretanto, GitHub lo rechaza y no se pierde nada.
+        git("push", "--quiet", "origin", "HEAD:refs/heads/main", wt=wt)
+        job.log("Subido a main en GitHub. El despliegue en producción sigue la vía habitual.")
+    finally:
+        worktree_remove(base, wt)
+    for line in state_text(state).splitlines():
+        job.log(line)
+    title = subjects.splitlines()[0][:120] if len(order) == 1 else f"{len(order)} cambios subidos a main"
+    sql("INSERT INTO solicitudes (user_id,login,title,description,commits,branch,status,pr_url,note,created,estado,"
+        "report,verdict,reviewed) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (user["id"], user["login"], title, subjects, json.dumps(order), "", "en producción", "",
+         "Subido a main directamente por Datoo, sin solicitud ni revisión automática.", now(), json.dumps(state),
+         "", "", ""))
+    bring_main(job, u)
+
+
+def remove_commits(job, user, shas):
+    """Deshace commits de desarrollo con «git revert», en la carpeta común: el
+    historial se conserva y lo deshecho deja de estar pendiente."""
+    u = puesto(user)
+    git_fetch()
+    dev_sync(u)
+    order = [l for l in git("rev-list", "origin/main..refs/dev/head").split() if l in set(shas)]  # del último al primero
+    if not order:
+        raise RuntimeError("No hay commits que eliminar.")
+    before = set(git("ls-tree", "-d", "--name-only", "refs/dev/head").split())
+    # Todos en una sola orden: si uno falla, «--abort» deja la carpeta como estaba.
+    code, out = sandbox(["git", "revert", "--no-edit", *order], u, timeout=300)
+    if code != 0:
+        sandbox(["git", "revert", "--abort"], u)
+        raise RuntimeError("Esos cambios no se pueden deshacer solos: hay cambios posteriores o sin confirmar "
+                           "sobre los mismos ficheros. No se ha cambiado nada.")
+    job.log(f"Deshechos: {', '.join(x[:8] for x in order)}.")
+    push_dev(job, u)
+    gone = before - set(git("ls-tree", "-d", "--name-only", "refs/dev/head").split())
+    for db in sorted(known_dbs()):
+        orphan = sorted(installed_modules(db) & gone)
+        if orphan:
+            job.log(f"Aviso: {db} tiene instalados módulos cuyo código ya no está: {', '.join(orphan)}. "
+                    "Desinstálalos o restaura esa base de datos desde producción.")
+    try:
+        apply_updates(job)
+    finally:
+        odoo_restart(job)
 
 
 def redo_request(job, sol):
@@ -2210,8 +2340,13 @@ def requests_page():
     emails, logins = {r["email"].lower() for r in near}, {r["login"] for r in near}
     if not es_datoo():  # el código es común, pero cada cual ve lo suyo y lo de su empresa
         commits = [c for c in commits if c["email"] in emails]
+    try:
+        stats = commit_stats([c["sha"] for c in commits])
+    except Exception:
+        stats = {}
     for c in commits:
         c["mine"] = c["email"] == mine
+        c["st"] = stats.get(c["sha"])
     reqs = [dict(r, st=json.loads(r["estado"] or "null") or {})
             for r in sql("SELECT * FROM solicitudes ORDER BY id DESC LIMIT 300") if r["login"] in logins][:100]
     try:
@@ -2259,6 +2394,62 @@ def request_create():
     job = start_job(f"Solicitar paso a producción: {title}",
                     lambda job: create_request(job, user, title, description, shas))
     return job_redirect(job, url_for("panel.requests_page"))
+
+
+def chosen_commits(datoo_only=False):
+    """Commits pendientes marcados en el formulario sobre los que el usuario puede actuar."""
+    shas = [x for x in request.form.getlist("sha") if SHA_RE.match(x)]
+    mine = g.user["email"].lower()
+    allowed = {c["sha"] for c in pending_commits()
+               if (not c["asked"] or c["discarded"]) and (es_datoo() or (not datoo_only and c["email"] == mine))}
+    if not shas:
+        flash("Marca al menos un cambio.", "error")
+    elif not set(shas) <= allowed:
+        flash("Alguno de los cambios marcados no está disponible: es de otro usuario o está en una solicitud pendiente.",
+              "error")
+    else:
+        return shas
+    return None
+
+
+@bp.route("/solicitudes/subir-a-main", methods=["POST"])
+@solo_datoo
+def commits_publish():
+    shas = chosen_commits(datoo_only=True)
+    if not shas:
+        return redirect(url_for("panel.requests_page"))
+    user = dict(g.user)
+    return job_redirect(start_job(f"Subir a main {len(shas)} cambios de desarrollo",
+                                  lambda job: publish_commits(job, user, shas)), url_for("panel.requests_page"))
+
+
+@bp.route("/solicitudes/eliminar-cambios", methods=["POST"])
+def commits_remove():
+    shas = chosen_commits()
+    if not shas:
+        return redirect(url_for("panel.requests_page"))
+    user = dict(g.user)
+    return job_redirect(start_job(f"Eliminar de desarrollo {len(shas)} cambios",
+                                  lambda job: remove_commits(job, user, shas)), url_for("panel.requests_page"))
+
+
+@bp.route("/solicitudes/cambio/<sha>")
+def commit_view(sha):
+    if not SHA_RE.match(sha):
+        abort(404)
+    emails = {r["email"].lower() for r in peers()}
+    c = next((c for c in pending_commits() if c["sha"] == sha and (es_datoo() or c["email"] in emails)), None) \
+        or abort(404)
+    files = []
+    for line in git("show", "--numstat", "--format=", sha).splitlines():
+        if line.count("\t") >= 2:
+            add, rem, path = line.split("\t", 2)
+            files.append(dict(path=path, add=add, rem=rem, build=is_build(path)))
+    diff = git("show", "--format=", sha, "--", ".", ":(exclude,glob)**/static/app/**")
+    limit = 300000
+    return render_template("cambio.html", c=c, files=files, diff=diff[:limit], cut=len(diff) > limit,
+                           body=git("show", "--no-patch", "--format=%b", sha).strip(),
+                           st=commit_stats([sha]).get(sha))
 
 
 @bp.route("/solicitudes/<int:sid>")
@@ -2338,35 +2529,8 @@ def request_status():
 def merge_main():
     u = puesto()
 
-    def run(job):
-        if not git_fetch():
-            raise RuntimeError("No se puede leer GitHub.")
-        path, inner, _name = exchange_dir("main")
-        try:  # main viaja a la carpeta común en un fichero; el merge se hace allí
-            git("bundle", "create", os.path.join(path, "main.bundle"), "refs/remotes/origin/main")
-            os.chmod(os.path.join(path, "main.bundle"), 0o664)
-            job.log(f"Incorporando main a {DEV_BRANCH}...")
-            code, out = sandbox(["sh", "-c", f"git fetch --quiet {inner}/main.bundle "
-                                 "+refs/remotes/origin/main:refs/remotes/origin/main "
-                                 "&& git merge --no-edit refs/remotes/origin/main"], u, timeout=300)
-            job.log(out.strip()[-1500:])
-            if code != 0:
-                sandbox(["git", "merge", "--abort"], u)
-                raise RuntimeError("main no se puede incorporar automáticamente: hay conflictos o cambios "
-                                   "sin confirmar en los mismos ficheros.")
-        finally:
-            shutil.rmtree(path, ignore_errors=True)
-        try:  # la rama de desarrollo en GitHub queda igual que la carpeta común
-            dev_sync(u)
-            git("push", "--quiet", "--force", "origin", f"refs/dev/head:refs/heads/{DEV_BRANCH}")
-        except Exception as e:
-            job.log(f"Aviso: no se pudo subir {DEV_BRANCH} a GitHub: {e}")
-        try:
-            apply_updates(job)
-        finally:
-            odoo_restart(job)
-
-    return job_redirect(start_job(f"Traer main a {DEV_BRANCH}", run), url_for("panel.requests_page"))
+    return job_redirect(start_job(f"Traer main a {DEV_BRANCH}", lambda job: bring_main(job, u)),
+                        url_for("panel.requests_page"))
 
 
 @bp.route("/solicitudes/restablecer", methods=["POST"])
