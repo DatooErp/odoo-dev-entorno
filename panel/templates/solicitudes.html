@@ -62,11 +62,12 @@
 {% endif %}
 <div class="card">
   <h2>Solicitudes del entorno</h2>
+  <p class="small muted">Abre una solicitud para ver su informe y sus acciones.</p>
   <table>
     <tr><th>Solicitud</th><th>Usuario</th><th>Fecha</th><th>Estado</th><th></th></tr>
     {% for r in reqs %}
     <tr>
-      <td><strong>{{ r.title }}</strong><br><span class="small muted">{{ r.description }}</span>
+      <td><a href="{{ url_for('panel.request_view', sid=r.id) }}"><strong>{{ r.title }}</strong></a><br><span class="small muted">{{ r.description|truncate(160) }}</span>
           {% if r.note %}<br><span class="small">Nota de Datoo: {{ r.note }}</span>{% endif %}</td>
       <td class="small">{{ r.login }}</td><td class="small">{{ r.created }}</td>
       <td><span class="tag {{ 'ok' if r.status=='en producción' else 'err' if r.status in ('rechazada','descartada') else '' if r.status=='retirada' else 'warn' }}">{{ r.status }}</span>
@@ -74,28 +75,7 @@
           {% if r.st.nuevos %}<br><span class="tag warn" style="margin-top:4px">Módulos nuevos: {{ r.st.nuevos|length }}</span>{% endif %}
           {% if r.st.modificados %}<br><span class="tag" style="margin-top:4px">Modifica: {{ r.st.modificados|length }}</span>{% endif %}
           {% if r.st.reutilizados %}<br><span class="tag" style="margin-top:4px">Instalar en producción: {{ r.st.reutilizados.values()|map('length')|sum }}</span>{% endif %}</td>
-      <td class="num">
-        <a class="btn" href="{{ url_for('panel.request_view', sid=r.id) }}">Ver informe</a>
-        {% if r.status == 'pendiente' and (es_datoo or r.user_id == me.id) %}
-        <form method="post" action="{{ url_for('panel.request_withdraw') }}" style="display:inline" onsubmit="return confirm('¿Retirar esta solicitud? Sus commits quedan libres para una nueva.')">
-          <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ r.id }}"><button>Retirar</button></form>
-        {% endif %}
-        {% if es_datoo and r.branch %}
-        <form method="post" action="{{ url_for('panel.request_review') }}" style="display:inline">
-          <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ r.id }}"><button>Repetir revisión</button></form>
-        {% endif %}{% if es_datoo and r.branch and r.status == 'pendiente' %}
-        <form method="post" action="{{ url_for('panel.request_redo') }}" style="display:inline" title="Vuelve a montar la solicitud sobre el main actual, en su misma rama, y repite la revisión">
-          <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ r.id }}"><button>Rehacer sobre main</button></form>
-        {% endif %}{% if es_datoo %}
-        {% if r.pr_url %}<a class="btn" href="{{ r.pr_url }}" target="_blank" rel="noopener">Ver en GitHub</a>{% endif %}
-        <form method="post" action="{{ url_for('panel.request_status') }}" class="row" style="justify-content:flex-end;margin-top:6px">
-          <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ r.id }}">
-          <input type="text" name="note" placeholder="Nota para el usuario" value="{{ r.note or '' }}" style="width:170px">
-          <select name="status">{% for st in ['pendiente','en producción','a corregir','descartada'] %}<option {{ 'selected' if st==r.status }}>{{ st }}</option>{% endfor %}</select>
-          <button>Guardar</button>
-        </form>
-        {% endif %}
-      </td>
+      <td class="num"><a class="btn" href="{{ url_for('panel.request_view', sid=r.id) }}">Abrir</a></td>
     </tr>
     {% else %}<tr><td colspan="5" class="muted">Todavía no hay solicitudes.</td></tr>{% endfor %}
   </table>

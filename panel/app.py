@@ -1107,7 +1107,12 @@ def create_request(job, user, title, description, shas):
     if not order:
         raise RuntimeError("No hay commits que solicitar.")
     n = sql("SELECT count(*) AS c FROM solicitudes WHERE user_id=?", (user["id"],), one=True)["c"] + 1
-    branch = f"solicitud/{ENV_SLUG}-{user['login']}-{n}"
+    while True:  # el histórico se puede limpiar: el nombre no debe repetir una rama que exista
+        branch = f"solicitud/{ENV_SLUG}-{user['login']}-{n}"
+        if not (git("rev-parse", "--verify", "--quiet", f"origin/{branch}", check=False).strip()
+                or sql("SELECT 1 FROM solicitudes WHERE branch=?", (branch,), one=True)):
+            break
+        n += 1
     job.log(f"Preparando {branch} con {len(order)} commits sobre main...")
     base, name, wt = worktree_add(f"{user['login']}-{n}", "origin/main")
     try:
@@ -2521,6 +2526,20 @@ def request_status():
                 merged = sorted(set(json.loads(row["modules"])) | {i["name"] for i in items})
                 sql("UPDATE lineas_base SET modules=? WHERE db=?", (json.dumps(merged), db))
     audit(session["user"], f"Solicitud {request.form.get('id')} marcada como {status}", result="correcto")
+    return redirect(url_for("panel.requests_page"))
+
+
+@bp.route("/solicitudes/borrar", methods=["POST"])
+@solo_datoo
+def request_delete():
+    sol = sql("SELECT * FROM solicitudes WHERE id=?", (request.form.get("id", type=int),), one=True) or abort(404)
+    if sol["status"] not in ("en producción", "descartada", "retirada"):
+        flash("Solo se eliminan del histórico solicitudes en producción, descartadas o retiradas.", "error")
+        return redirect(url_for("panel.request_view", sid=sol["id"]))
+    sql("DELETE FROM solicitudes WHERE id=?", (sol["id"],))
+    audit(session["user"], f"Solicitud {sol['id']} ({sol['title']}, de {sol['login']}, {sol['status']}) "
+                           "eliminada del histórico", result="correcto")
+    flash("Solicitud eliminada del histórico.", "ok")
     return redirect(url_for("panel.requests_page"))
 
 

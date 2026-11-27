@@ -92,6 +92,12 @@ los módulos instalados que cambian y reinician Odoo. El panel anota hasta qué
 commit está al día cada base de datos; «Poner al día las bases de datos» hace
 solo esa actualización, y la restauración desde producción también la anota.
 
+**Histórico de solicitudes.** La lista solo muestra cada solicitud y su
+estado; las acciones (GitHub, repetir revisión, rehacer sobre main, retirar,
+cambiar estado) están dentro de cada una. Datoo puede eliminar del histórico
+las que estén en producción, descartadas o retiradas: se borran la solicitud y
+su informe, no el código.
+
 **Cambios pendientes sin solicitud.** La lista de cambios pendientes muestra de
 cada commit los módulos que toca, los ficheros y las líneas, y enlaza a su
 detalle con el diff. Sobre los commits marcados, además de solicitar, se puede:

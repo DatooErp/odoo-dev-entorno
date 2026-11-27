@@ -25,5 +25,38 @@
   <p class="small muted">Lo redacta un agente a partir de los cambios de la solicitud y de una prueba de actualización en una copia de la base de datos. Orienta a Datoo; no sustituye su revisión.</p>
   {% else %}<p class="muted">Todavía no hay informe para esta solicitud.</p>{% endif %}
 </div>
+{% if es_datoo or (s.status == 'pendiente' and s.user_id == me.id) %}
+<div class="card">
+  <h2>Acciones</h2>
+  <div class="row">
+    {% if es_datoo and s.pr_url %}<a class="btn" href="{{ s.pr_url }}" target="_blank" rel="noopener">Ver en GitHub</a>{% endif %}
+    {% if es_datoo and s.branch and s.status == 'pendiente' %}
+    <form method="post" action="{{ url_for('panel.request_review') }}">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ s.id }}"><button>Repetir revisión</button></form>
+    <form method="post" action="{{ url_for('panel.request_redo') }}" title="Vuelve a montar la solicitud sobre el main actual, en su misma rama, y repite la revisión">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ s.id }}"><button>Rehacer sobre main</button></form>
+    {% endif %}
+    {% if s.status == 'pendiente' %}
+    <form method="post" action="{{ url_for('panel.request_withdraw') }}" onsubmit="return confirm('¿Retirar esta solicitud? Sus commits quedan libres para una nueva.')">
+      <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ s.id }}"><button>Retirar</button></form>
+    {% endif %}
+  </div>
+  {% if es_datoo %}
+  <form method="post" action="{{ url_for('panel.request_status') }}" class="row" style="margin-top:12px">
+    <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ s.id }}">
+    <select name="status">{% for e in ['pendiente','en producción','a corregir','descartada'] %}<option {{ 'selected' if e==s.status }}>{{ e }}</option>{% endfor %}</select>
+    <input type="text" name="note" placeholder="Nota para el usuario" value="{{ s.note or '' }}" style="flex:1;min-width:200px">
+    <button class="primary">Guardar estado</button>
+  </form>
+  {% if s.status in ('en producción', 'descartada', 'retirada') %}
+  <form method="post" action="{{ url_for('panel.request_delete') }}" style="margin-top:12px" onsubmit="return confirm('¿Eliminar esta solicitud del histórico? Se borran su informe y sus datos.')">
+    <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ s.id }}">
+    <button class="danger">Eliminar del histórico</button>
+    <span class="small muted">Borra la solicitud y su informe. No toca el código.{% if s.status == 'descartada' %} Sus commits, si siguen en desarrollo, vuelven a aparecer como pendientes sin marca de descartados.{% endif %}</span>
+  </form>
+  {% endif %}
+  {% endif %}
+</div>
+{% endif %}
 <p><a class="btn" href="{{ url_for('panel.requests_page') }}">Volver a solicitudes</a></p>
 {% endblock %}
