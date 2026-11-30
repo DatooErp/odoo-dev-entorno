@@ -25,6 +25,7 @@ import shutil
 import sqlite3
 import struct
 import subprocess
+import tempfile
 import threading
 import time
 import uuid
@@ -1569,6 +1570,53 @@ def pg_tool(job, cmd):
             raise RuntimeError("No se han podido cargar los datos: " + r.stderr.strip()[-400:])
 
 
+ATTVER_RE = re.compile(rb"^ALTER TABLE ONLY \S+ ALTER COLUMN \S+ SET \(pg_attver=\d+\);\s*$")
+
+
+def load_dump(job, name, path):
+    """Carga un volcado de pg_dump en una base de datos de este PostgreSQL.
+
+    El volcado se pasa a SQL y se adapta al vuelo, porque producción puede usar
+    un PostgreSQL más nuevo o distinto que el del entorno: se quitan los ajustes
+    que este no conoce (transaction_timeout, la opción de columna pg_attver) y
+    se usa anyarray donde el volcado dice anycompatiblearray. Los datos (COPY)
+    pasan sin tocar."""
+    env = dict(os.environ, PGPASSWORD=PG["password"])
+    conn = ["-h", PG["host"], "-p", str(PG["port"]), "-U", PG["user"]]
+    with tempfile.TemporaryFile() as err, tempfile.TemporaryFile() as err2:
+        src = subprocess.Popen(["pg_restore", "--no-owner", "--no-acl", "-f", "-", path],
+                               stdout=subprocess.PIPE, stderr=err2)
+        dst = subprocess.Popen(["psql", "-q", "-X", "-d", name] + conn, stdin=subprocess.PIPE,
+                               stdout=subprocess.DEVNULL, stderr=err, env=env)
+        copying = False
+        try:
+            for line in src.stdout:
+                if copying:
+                    copying = line != b"\\.\n"
+                elif line.startswith(b"COPY ") and line.rstrip().endswith(b"FROM stdin;"):
+                    copying = True
+                elif line.startswith(b"SET transaction_timeout") or ATTVER_RE.match(line):
+                    continue
+                elif b"anycompatiblearray" in line:
+                    line = line.replace(b"anycompatiblearray", b"anyarray")
+                dst.stdin.write(line)
+        except BrokenPipeError:
+            pass
+        finally:
+            try:
+                dst.stdin.close()
+            except Exception:
+                pass
+            src.stdout.close()
+        code_src, code_dst = src.wait(), dst.wait()
+        err.seek(0)
+        err2.seek(0)
+        errors = re.findall(r"ERROR:\s+(.*)", err.read().decode("utf-8", "replace"))
+        if code_src or code_dst or errors:
+            detail = " | ".join(errors[:4]) or err2.read().decode("utf-8", "replace").strip()[-400:]
+            raise RuntimeError(f"No se han podido cargar los datos ({len(errors)} errores): {detail}")
+
+
 PROTECTED_MODULES = {"base", "web", "mail", "bus", "base_setup"}
 UNINSTALL_PY = """import sys, odoo
 from odoo import api, SUPERUSER_ID
@@ -1658,7 +1706,7 @@ def restore_neutralized(job, name, path):
                 raise RuntimeError("El zip no es una copia de Odoo: no contiene dump.sql.")
             pg_tool(job, ["psql", "-q", "-d", name, "-f", os.path.join(base, "dump.sql")])
         else:
-            pg_tool(job, ["pg_restore", "--no-owner", "-d", name, path])
+            load_dump(job, name, path)
         # Neutralización de Odoo (correo, tareas programadas, pasarelas...) y la nuestra.
         stream_exec(job, ODOO_CONTAINER, ["odoo", "neutralize", "-d", name, "--log-level=warn"], "odoo", "/")
         extra_neutralize(job, name)
