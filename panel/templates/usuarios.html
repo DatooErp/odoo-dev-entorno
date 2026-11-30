@@ -29,6 +29,7 @@
             <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ u.id }}">
             <input type="text" name="first" placeholder="Nombre" value="{{ u.first or u.name }}" required maxlength="40">
             <input type="text" name="last" placeholder="Apellidos (opcional)" value="{{ u.last or '' }}" maxlength="60">
+            <input type="email" name="email" placeholder="correo@empresa.com" value="{{ u.email }}" required maxlength="120">
             <button>Guardar</button>
           </form></details>{% endif %}</td><td class="small">{{ u.email }}</td>
       <td class="small">{{ 'Datoo' if u.role == 'datoo' else 'Cliente' }}</td>
@@ -48,7 +49,10 @@
         {% if u.id != me.id %}
         <form method="post" action="{{ url_for('panel.user_disable') }}" onsubmit="return confirm('¿Dar de baja a {{ u.login }}? Se desconectan sus cuentas de asistente.')">
           <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ u.id }}"><button class="danger">Dar de baja</button></form>
-        {% endif %}{% endif %}
+        {% endif %}{% else %}
+        <form method="post" action="{{ url_for('panel.user_enable') }}">
+          <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ u.id }}"><button>Reactivar</button></form>
+        {% endif %}
       </td>
     </tr>
     {% endfor %}

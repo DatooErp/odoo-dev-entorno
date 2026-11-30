@@ -2811,13 +2811,23 @@ def user_rename():
     if not first:
         flash("El nombre es obligatorio; los apellidos, opcionales.", "error")
         return redirect(url_for("panel.users_page"))
-    sql("UPDATE users SET name=?, first=?, last=? WHERE id=?", (name, first, last, row["id"]))
-    audit(session["user"], f"Nombre de {row['login']}: {name}", result="correcto")
-    msg = f"{row['login']} se llama ahora {name}."
+    email = request.form.get("email", "").strip().lower()[:120] or row["email"]
+    if not EMAIL_RE.match(email):
+        flash("El correo no es válido.", "error")
+        return redirect(url_for("panel.users_page"))
+    if email != row["email"] and sql("SELECT 1 FROM users WHERE email=? AND active=1 AND id<>?",
+                                     (email, row["id"]), one=True):
+        flash("Ya hay otro usuario activo con ese correo.", "error")
+        return redirect(url_for("panel.users_page"))
+    sql("UPDATE users SET name=?, first=?, last=?, email=? WHERE id=?", (name, first, last, email, row["id"]))
+    audit(session["user"], f"Datos de {row['login']}: {name}, {email}", result="correcto")
+    msg = f"{row['login']}: {name}, {email}."
+    if email != row["email"]:
+        msg += f" Los cambios que firmó con {row['email']} dejan de aparecer como suyos."
     if row["active"] and row["slot"]:
         try:  # su firma de git y el nombre de su sesión de asistente
             preparar_puesto(sql("SELECT * FROM users WHERE id=?", (row["id"],), one=True))
-            msg += " Sus próximos cambios irán firmados con ese nombre."
+            msg += " Sus próximos cambios irán firmados con esos datos."
         except Exception as e:
             msg += f" No se pudo actualizar su puesto de asistente: {e}"
     flash(msg, "ok")
@@ -2837,6 +2847,38 @@ def user_password():
     flash(f"Nueva contraseña de {row['login']}: {password} (solo se muestra ahora)." if generated
           else f"Contraseña de {row['login']} cambiada por la indicada.", "ok")
     return redirect(url_for("panel.users_page"))
+
+
+@bp.route("/usuarios/alta", methods=["POST"])
+@solo_datoo
+def user_enable():
+    row = sql("SELECT * FROM users WHERE id=?", (request.form.get("id", type=int),), one=True) or abort(404)
+    if row["active"]:
+        return redirect(url_for("panel.users_page"))
+    if sql("SELECT 1 FROM users WHERE email=? AND active=1", (row["email"],), one=True):
+        flash("Ya hay otro usuario activo con ese correo.", "error")
+        return redirect(url_for("panel.users_page"))
+    msg = reactivate_user(row)
+    audit(session["user"], f"Reactivar al usuario {row['login']}", result="correcto")
+    flash(msg, "ok")
+    return redirect(url_for("panel.users_page"))
+
+
+def reactivate_user(row):
+    """Vuelve a dar de alta a un usuario: conserva su contraseña y sus bases de
+    datos, y le asigna un puesto de asistente libre (sus cuentas se desconectaron)."""
+    slot = free_slot()
+    sql("UPDATE users SET active=1, slot=? WHERE id=?", (slot, row["id"]))
+    msg = f"Usuario {row['login']} reactivado, con su contraseña anterior."
+    if slot:
+        try:
+            preparar_puesto(sql("SELECT * FROM users WHERE id=?", (row["id"],), one=True))
+            msg += f" Puesto de asistente {slot}: tiene que volver a conectar su cuenta de Claude o ChatGPT."
+        except Exception as e:
+            msg += f" No se pudo preparar su puesto de asistente: {e}"
+    else:
+        msg += f" No quedan puestos de asistente libres (máximo {SLOTS})."
+    return msg
 
 
 @bp.route("/usuarios/baja", methods=["POST"])
