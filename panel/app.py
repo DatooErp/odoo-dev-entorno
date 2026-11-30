@@ -176,6 +176,8 @@ def init_db():
         sql("ALTER TABLE users ADD COLUMN first TEXT")
         sql("ALTER TABLE users ADD COLUMN last TEXT")
         sql("UPDATE users SET first=name, last=''")
+    if "instr" not in ucols:  # indicaciones de Datoo para el asistente de ese usuario
+        sql("ALTER TABLE users ADD COLUMN instr TEXT")
     if "dbs" not in ucols:  # dominio de bases de datos de cada usuario
         sql("ALTER TABLE users ADD COLUMN dbs TEXT")
         if DEV_DB:
@@ -626,6 +628,17 @@ CODEX_CONFIG_TOP = '# entorno-datoo\nsandbox_mode = "danger-full-access"\n'
 CODEX_CONFIG_END = '\n[projects."/workspace/datoov16"]\ntrust_level = "trusted"\n'
 
 
+def instrucciones_de(user):
+    """Instrucciones del asistente de un usuario: las generales y, si Datoo las
+    ha escrito, las propias de ese usuario."""
+    own = (dict(user).get("instr") or "").strip()
+    if not own:
+        return INSTRUCCIONES
+    return (INSTRUCCIONES.rstrip() + "\n\n## Indicaciones de Datoo para este usuario\n\n"
+            "Las ha escrito Datoo para tu trabajo con esta persona. Complementan lo anterior; "
+            "si chocan con las normas de arriba, mandan las normas de arriba.\n\n" + own + "\n")
+
+
 def preparar_puesto(user):
     """Deja el puesto listo: firma de git, nombre de sesión e instrucciones."""
     token = secrets.token_urlsafe(32)
@@ -638,7 +651,7 @@ def preparar_puesto(user):
               '{ { printf %s "$P_CX_TOP"; cat $f 2>/dev/null; printf %s "$P_CX_END"; } > $f.new && mv $f.new $f; }; }')
     code, out = cexec(["sh", "-c", script], u=puesto(user), extra_env=[
         f"P_NAME={user['name']}", f"P_EMAIL={user['email']}",
-        f"P_SESSION={ENV_NAME} · {user['name']}", f"P_TEXT={INSTRUCCIONES}", f"P_TOKEN={token}",
+        f"P_SESSION={ENV_NAME} · {user['name']}", f"P_TEXT={instrucciones_de(user)}", f"P_TOKEN={token}",
         f"P_CX_TOP={CODEX_CONFIG_TOP}", f"P_CX_END={CODEX_CONFIG_END}"])
     if code != 0:
         raise RuntimeError(out.strip()[-200:])
@@ -2830,6 +2843,25 @@ def user_rename():
             msg += " Sus próximos cambios irán firmados con esos datos."
         except Exception as e:
             msg += f" No se pudo actualizar su puesto de asistente: {e}"
+    flash(msg, "ok")
+    return redirect(url_for("panel.users_page"))
+
+
+@bp.route("/usuarios/instrucciones", methods=["POST"])
+@solo_datoo
+def user_instructions():
+    row = sql("SELECT * FROM users WHERE id=?", (request.form.get("id", type=int),), one=True) or abort(404)
+    text = request.form.get("instr", "").replace("\r\n", "\n").replace("\x00", "").strip()[:6000]
+    sql("UPDATE users SET instr=? WHERE id=?", (text, row["id"]))
+    audit(session["user"], f"Instrucciones del asistente de {row['login']} ({len(text)} caracteres)", result="correcto")
+    msg = f"Instrucciones del asistente de {row['login']} guardadas." if text else \
+        f"{row['login']} ya no tiene instrucciones propias."
+    if row["active"] and row["slot"]:
+        try:
+            preparar_puesto(sql("SELECT * FROM users WHERE id=?", (row["id"],), one=True))
+            msg += " Se aplican en sus conversaciones nuevas; las ya abiertas siguen con las anteriores."
+        except Exception as e:
+            msg += f" No se pudieron llevar a su puesto de asistente: {e}"
     flash(msg, "ok")
     return redirect(url_for("panel.users_page"))
 

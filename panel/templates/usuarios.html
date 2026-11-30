@@ -31,6 +31,13 @@
             <input type="text" name="last" placeholder="Apellidos (opcional)" value="{{ u.last or '' }}" maxlength="60">
             <input type="email" name="email" placeholder="correo@empresa.com" value="{{ u.email }}" required maxlength="120">
             <button>Guardar</button>
+          </form></details>
+        <details><summary class="small">Instrucciones del asistente{% if u.instr %} <span class="tag ok">propias</span>{% endif %}</summary>
+          <form method="post" action="{{ url_for('panel.user_instructions') }}" style="display:grid;gap:6px;min-width:260px">
+            <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ u.id }}">
+            <textarea name="instr" rows="7" maxlength="6000" placeholder="Qué debe saber o respetar su Claude o ChatGPT: módulos en los que trabaja, lo que no debe tocar, prioridades...">{{ u.instr or '' }}</textarea>
+            <button>Guardar instrucciones</button>
+            <span class="small muted">Se añaden a las instrucciones generales del entorno. Vacío: solo las generales. Orientan al asistente; no son un bloqueo.</span>
           </form></details>{% endif %}</td><td class="small">{{ u.email }}</td>
       <td class="small">{{ 'Datoo' if u.role == 'datoo' else 'Cliente' }}</td>
       <td class="small">{% if not u.active %}<span class="tag">Baja</span>{% elif u.slot %}Puesto {{ u.slot }}{% else %}Sin puesto{% endif %}</td>

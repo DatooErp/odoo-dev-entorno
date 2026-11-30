@@ -102,6 +102,11 @@ los módulos instalados que cambian y reinician Odoo. El panel anota hasta qué
 commit está al día cada base de datos; «Poner al día las bases de datos» hace
 solo esa actualización, y la restauración desde producción también la anota.
 
+**Instrucciones por usuario.** En Usuarios, Datoo puede escribir indicaciones
+para el asistente de cada usuario (en qué trabaja, qué no debe tocar). Se
+añaden a las instrucciones generales en el `CLAUDE.md` y el `AGENTS.md` de su
+puesto y valen para las conversaciones nuevas. Orientan; no son un bloqueo.
+
 **Histórico de solicitudes.** La lista solo muestra cada solicitud y su
 estado; las acciones (GitHub, repetir revisión, rehacer sobre main, retirar,
 cambiar estado) están dentro de cada una. Datoo puede eliminar del histórico
