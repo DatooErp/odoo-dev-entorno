@@ -23,10 +23,10 @@
       {% if d.neutral %}<span class="tag ok">Neutralizada</span>{% elif d.neutral is not none %}<span class="tag">Sin neutralizar</span>{% endif %}</span>
   </div>
   <div style="margin-top:12px">
-  {% if d.source %}
+  {% if d.source or d.night %}
   <details>
     <summary>Restaurar desde producción</summary>
-    <p class="small muted">Sustituye <span class="mono">{{ d.name }}</span> por una copia de producción hecha en este momento, neutralizada y sin adjuntos, y vuelve a aplicar los cambios que hay en desarrollo. Tarda unos minutos. Se pierden los datos de prueba actuales y afecta a todos los que usan esta base de datos.</p>
+    <p class="small muted">Sustituye <span class="mono">{{ d.name }}</span> por {% if d.night %}la copia nocturna de producción del <strong>{{ d.night.when }}</strong>{% else %}una copia de producción hecha en este momento{% endif %}, neutralizada y sin adjuntos, y vuelve a aplicar los cambios que hay en desarrollo. Tarda unos minutos. Se pierden los datos de prueba actuales y afecta a todos los que usan esta base de datos.</p>
     <form method="post" action="{{ url_for('panel.production_restore') }}" class="row">
       <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="name" value="{{ d.name }}">
       <input type="text" name="confirm" placeholder="Escribe restaurar para confirmar" required autocomplete="off" style="width:260px">
@@ -48,7 +48,8 @@
   {% if es_datoo %}
   <details>
     <summary>Origen de producción{% if d.source %}: <span class="mono">{{ d.source.source_db }}</span> en <span class="mono">{{ d.source.ssh }}</span>{% else %} (sin configurar){% endif %}</summary>
-    <p class="small muted">De dónde se trae la copia cuando un usuario pulsa «Restaurar desde producción». En ese servidor hay que instalar <span class="mono">entregar-copia</span>, permitir la base de datos y autorizar esta clave limitada a ese programa:</p>
+    {% if d.night %}<p class="small"><span class="tag ok">Copia nocturna</span> El botón usa la copia que el servidor trae cada noche de Drive: <span class="mono">{{ d.night.name }}</span> ({{ d.night.size }}). Mientras exista, el origen por SSH de abajo no se usa.</p>{% endif %}
+    <p class="small muted">De dónde se trae la copia cuando un usuario pulsa «Restaurar desde producción» y no hay copia nocturna. En ese servidor hay que instalar <span class="mono">entregar-copia</span>, permitir la base de datos y autorizar esta clave limitada a ese programa:</p>
     <p class="mono small" style="word-break:break-all">{{ pubkey or 'La clave del entorno no está generada.' }}</p>
     <form method="post" action="{{ url_for('panel.db_source') }}" style="display:grid;gap:8px;max-width:640px">
       <input type="hidden" name="_csrf" value="{{ csrf }}"><input type="hidden" name="name" value="{{ d.name }}">

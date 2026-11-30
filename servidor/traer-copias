@@ -1,0 +1,55 @@
+#!/bin/bash
+# Trae al entorno la última copia nocturna de producción de cada base de datos.
+#
+# Se ejecuta en el servidor del entorno, como root, desde cron. Lee de Google
+# Drive (montado en el servidor) y deja en /home/odoo-dev/entrada un fichero
+# <base de datos>.dump, que es el que usa el botón «Restaurar desde producción»
+# del panel. El panel no ve Drive: solo ve esa carpeta, en solo lectura.
+#
+# Configuración: /home/odoo-dev/copias-drive.conf, una línea por base de datos:
+#   <bd de desarrollo>  <carpeta dentro de Drive>  <patrón de fichero>
+set -u
+MOUNT=${MOUNT:-/mnt/GoogleDrive}
+DEST=${DEST:-/home/odoo-dev/entrada}
+CONF=${CONF:-/home/odoo-dev/copias-drive.conf}
+log() { echo "$(date -u '+%F %T') $*"; }
+
+alive() { [ -n "$(timeout 40 ls -A "$MOUNT" 2>/dev/null | head -1)" ]; }
+if ! alive; then
+    log "Drive no responde: se vuelve a montar."
+    fusermount -u "$MOUNT" 2>/dev/null || umount -l "$MOUNT" 2>/dev/null
+    timeout 90 google-drive-ocamlfuse "$MOUNT"
+    sleep 5
+    alive || { log "ERROR: Drive no está disponible."; exit 1; }
+fi
+
+rc=0
+while read -r db folder pattern _; do
+    case "$db" in ''|\#*) continue ;; esac
+    last=$(timeout 120 sh -c "ls -1 \"$MOUNT/$folder\"/$pattern 2>/dev/null" | sort | tail -1)
+    if [ -z "$last" ]; then log "ERROR $db: no hay copias en $folder ($pattern)."; rc=1; continue; fi
+    name=$(basename "$last")
+    if [ "$(cat "$DEST/$db.dump.origen" 2>/dev/null)" = "$name" ] && [ -s "$DEST/$db.dump" ]; then
+        log "$db: ya tiene la última copia ($name)."; continue
+    fi
+    if ! cp "$last" "$DEST/$db.dump.part"; then
+        log "ERROR $db: no se ha podido copiar $name."; rm -f "$DEST/$db.dump.part"; rc=1; continue
+    fi
+    if [ "$(head -c 5 "$DEST/$db.dump.part")" != "PGDMP" ]; then
+        log "ERROR $db: $name no es un volcado de PostgreSQL."; rm -f "$DEST/$db.dump.part"; rc=1; continue
+    fi
+    stamp=$(echo "$name" | grep -o '[0-9]\{8\}_[0-9]\{6\}' | tail -1)
+    sums=$([ -n "$stamp" ] && ls -1 "$MOUNT/$folder"/*"$stamp".SHA256SUMS 2>/dev/null | head -1)
+    if [ -n "$sums" ]; then
+        want=$(grep " $name\$" "$sums" | cut -d' ' -f1)
+        got=$(sha256sum "$DEST/$db.dump.part" | cut -d' ' -f1)
+        if [ -n "$want" ] && [ "$want" != "$got" ]; then
+            log "ERROR $db: la suma de $name no coincide."; rm -f "$DEST/$db.dump.part"; rc=1; continue
+        fi
+    fi
+    chmod 644 "$DEST/$db.dump.part"
+    mv "$DEST/$db.dump.part" "$DEST/$db.dump"
+    echo "$name" > "$DEST/$db.dump.origen"
+    log "$db: copia actualizada ($name, $(du -h "$DEST/$db.dump" | cut -f1))."
+done < "$CONF"
+exit $rc

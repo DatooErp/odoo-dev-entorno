@@ -78,6 +78,16 @@ instala `produccion/entregar-copia` y se autoriza la clave del entorno
 (`ssh-panel/origen`, el panel la muestra) limitada a ese programa, que solo
 entrega el volcado de las bases de datos permitidas y el commit desplegado.
 Con el origen configurado, los usuarios de esa base de datos tienen el botón.
+
+**Copia nocturna desde Drive.** Alternativa que no da al entorno acceso al
+servidor de producción: `servidor/traer-copias` se ejecuta cada noche en el
+servidor del entorno (cron, root), lee de Google Drive la última copia de cada
+base de datos listada en `copias-drive.conf`, comprueba su suma y la deja en
+`entrada/<bd>.dump`. Si ese fichero existe, el botón lo usa en vez del origen
+por SSH. El panel no ve Drive, solo esa carpeta en solo lectura. Tras
+restaurar se actualizan también los módulos cuya versión en la copia no es la
+del código. El volcado puede venir de un PostgreSQL más nuevo que el del
+entorno: se adapta al cargarlo.
 El volcado va sin adjuntos y los módulos se reaplican comparando con el commit
 que tiene producción, que puede ir por detrás de `main`.
 

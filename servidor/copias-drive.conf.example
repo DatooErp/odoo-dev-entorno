@@ -1,0 +1,2 @@
+# <bd de desarrollo>  <carpeta dentro de Drive>  <patrón de fichero>
+isovias_com  datoo-backup/Isovias  isovias_com_db_*.dump

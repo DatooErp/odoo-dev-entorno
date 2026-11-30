@@ -11,6 +11,7 @@ El panel no tiene acceso a Docker ni a producción. Habla con:
   - Un proxy del socket de Docker que solo permite reiniciar, leer el
     registro y ejecutar comandos en el contenedor de Odoo de desarrollo.
 """
+import ast
 import collections
 import contextlib
 import datetime
@@ -1751,6 +1752,47 @@ def source_for(db):
     return sql("SELECT * FROM origenes WHERE db=?", (db,), one=True)
 
 
+def nightly_copy(db):
+    """Copia nocturna de producción que el servidor deja en la carpeta de entrada
+    (servidor/traer-copias la trae de Drive). None si no hay."""
+    path = os.path.join(SOURCE_DIR, f"{db}.dump") if SOURCE_DIR else ""
+    if not path or not os.path.isfile(path):
+        return None
+    try:
+        name = open(path + ".origen").read().strip()[:200]
+    except OSError:
+        name = os.path.basename(path)
+    m = re.search(r"(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})", name)
+    when = "{2}/{1}/{0} {3}:{4} UTC".format(*m.groups()) if m else \
+        datetime.datetime.fromtimestamp(os.path.getmtime(path)).strftime("%d/%m/%Y %H:%M")
+    return dict(path=path, name=name, when=when, size=human(os.path.getsize(path)))
+
+
+def outdated_modules(db):
+    """Módulos instalados cuya versión en la base de datos no es la del código."""
+    out = []
+    try:
+        with pg(db) as c, c.cursor() as cr:
+            cr.execute("SELECT name, latest_version FROM ir_module_module WHERE state='installed'")
+            rows = cr.fetchall()
+    except Exception:
+        return out
+    for name, version in rows:
+        for repo in sorted(os.listdir(REPOS_DIR)):
+            manifest = os.path.join(REPOS_DIR, repo, name, "__manifest__.py")
+            if os.path.isfile(manifest):
+                try:
+                    v = str(ast.literal_eval(open(manifest, encoding="utf-8").read()).get("version", "1.0"))
+                except Exception:
+                    break
+                if v == "16.0" or not v.startswith("16.0."):
+                    v = "16.0." + v
+                if v != (version or ""):
+                    out.append(name)
+                break
+    return sorted(out)
+
+
 def source_ssh(src, command, stdout, timeout):
     known = os.path.join(DATA_DIR, "known_hosts_origenes")
     with open(known, "w") as f:  # solo se confía en los servidores dados de alta por Datoo
@@ -1801,9 +1843,14 @@ def restore_from_production(job, target, path=None, u=None):
     """
     src = source_for(target)
     if not path:
-        if not src:
+        night = nightly_copy(target)
+        if night:
+            job.log(f"Usando la copia nocturna de producción del {night['when']} ({night['name']}, {night['size']}).")
+            path = night["path"]
+        elif src:
+            path = fetch_source(job, src)
+        else:
             raise RuntimeError(f"{target} no tiene configurado su origen de producción. Avisa a Datoo.")
-        path = fetch_source(job, src)
     before = installed_modules(target)
     tmp = target + "_nueva"
     drop_database(tmp)
@@ -1828,7 +1875,9 @@ def restore_from_production(job, target, path=None, u=None):
     else:
         job.log(f"Producción tiene desplegado el commit {base[:8]} de datoov16.")
     changed, after = set(changed_modules(u, base)), installed_modules(target)
-    update, install = sorted(changed & after), sorted((changed & before) - after)
+    # También lo que el código tiene en otra versión que la copia: no siempre se sabe
+    # qué commit tiene producción, y main puede ir por delante de lo desplegado.
+    update, install = sorted((changed | set(outdated_modules(target))) & after), sorted((changed & before) - after)
     if update or install:
         job.log(f"Aplicando los cambios de desarrollo. Actualizar: {', '.join(update) or 'ninguno'}. "
                 f"Instalar: {', '.join(install) or 'ninguno'}.")
@@ -2019,6 +2068,7 @@ def bases():
         flash(f"No se puede conectar con PostgreSQL: {e}", "error")
     for d in dbs:
         d["source"] = source_for(d["name"])
+        d["night"] = nightly_copy(d["name"])
     pubkey = ""
     if es_datoo():
         try:
