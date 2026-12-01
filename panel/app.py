@@ -550,11 +550,16 @@ pruebas en su carpeta `tests/` (`TransactionCase` de Odoo, con
   desactivada.
 - Las pruebas no llaman a servicios externos (IA, correo, agentes): se
   sustituyen con `unittest.mock.patch`.
-- Ejecútalas con `entorno probar <modulo[,modulo]>` antes de dar el trabajo
-  por hecho y antes de solicitar el paso a producción, y di el resultado tal
-  cual, también si alguna falla. Se ejecutan en una copia de la base de datos
-  que se borra al terminar; tarda unos minutos. No hay navegador: las pruebas
-  de tipo tour (`HttpCase` con `start_tour` o `browser_js`) no funcionan aquí.
+- Ejecútalas con `entorno actualizar <modulo[,modulo]> --probar` antes de dar
+  el trabajo por hecho y antes de solicitar el paso a producción, y di el
+  resultado tal cual, también si alguna falla.
+- Se ejecutan sobre la base de datos de trabajo, que tiene datos reales de la
+  empresa: cada prueba crea sus propios datos y no depende de los que haya.
+  Nunca hagas `commit` en una prueba (`self.env.cr.commit()`), ni envíes
+  correo, ni llames a servicios externos: lo que hace una prueba se deshace
+  solo al terminar, y un `commit` lo dejaría escrito.
+- No hay navegador: las pruebas de tipo tour (`HttpCase` con `start_tour` o
+  `browser_js`) no funcionan aquí.
 - La revisión automática de cada solicitud ejecuta también las pruebas.
 - Una solicitud de paso a producción sin pruebas se devuelve «a corregir».
 
@@ -568,8 +573,8 @@ aplícalo tú y comprueba que ha ido bien antes de darlo por hecho:
 - Solo código Python, sin cambios de modelo: `entorno reiniciar`.
 - Módulo nuevo: `entorno instalar <modulo>`.
 - Si algo falla: `entorno registro` muestra el final del registro de Odoo.
-- `entorno probar <modulo[,modulo]>` ejecuta las pruebas automáticas de esos
-  módulos en una copia desechable de la base de datos (no toca la de trabajo).
+- `entorno actualizar <modulo[,modulo]> --probar` actualiza y además ejecuta
+  las pruebas automáticas de esos módulos (también vale con `instalar`).
   Corrige y repite hasta que termine con «Resultado: correcto».
 
 Si tienes más de una base de datos, añade `--bd <nombre>` a `entorno
@@ -1449,34 +1454,21 @@ def test_summary(lines, mods, code_ok):
                 + ("" if ok else " Mira los fallos más arriba."))
 
 
-def run_tests(job, db, mods, login):
-    """Ejecuta las pruebas automáticas de unos módulos en una copia desechable de
-    la base de datos, con el código de la carpeta común. No toca la original."""
-    copy = f"pruebas_{login}"[:50]
-    if copy in db_names():
-        odoo_db("/web/database/drop", dict(name=copy))
-    job.log(f"Duplicando {db} para las pruebas (unos minutos si es grande)...")
-    odoo_db("/web/database/duplicate", dict(name=db, new_name=copy, neutralize_database="on"))
+def update_with_tests(job, db, flag, mods):
+    """Actualiza o instala módulos en la base de datos de trabajo ejecutando a la
+    vez sus pruebas automáticas. Las pruebas de Odoo se deshacen al terminar
+    (cada una corre en una transacción que no se confirma)."""
+    start, code_ok = len(job.lines), True
     try:
-        installed = installed_modules(copy)
-        update, install = [m for m in mods if m in installed], [m for m in mods if m not in installed]
-        cmd = ["odoo", "-d", copy, "--stop-after-init", "--no-http", "--workers=0", "--max-cron-threads=0"]
-        cmd += test_args(mods)
-        cmd += (["-u", ",".join(update)] if update else []) + (["-i", ",".join(install)] if install else [])
-        if install:
-            job.log(f"No instalados en {db}: se instalan en la copia para probarlos: {', '.join(install)}.")
-        start, code_ok = len(job.lines), True
-        try:
-            odoo_exec(job, cmd)
-        except RuntimeError:
-            code_ok = False
-        ok, text = test_summary(list(job.lines)[start:], mods, code_ok)
-    finally:
-        odoo_db("/web/database/drop", dict(name=copy))
+        odoo_exec(job, ["odoo", "-d", db, flag, ",".join(mods), "--stop-after-init", "--no-http",
+                        "--workers=0", "--max-cron-threads=0"] + test_args(mods))
+    except RuntimeError:
+        code_ok = False
+    ok, text = test_summary(list(job.lines)[start:], mods, code_ok)
     job.log("Pruebas: " + text)
+    odoo_restart(job)
     if not ok:
         raise RuntimeError("Las pruebas no han pasado. " + text)
-    return text
 
 
 def review_request(job, sid, base, name, wt):
@@ -2364,9 +2356,8 @@ def db_modules():
         if mods == "all":
             flash("Indica los módulos a probar por su nombre técnico.", "error")
             return redirect(url_for("panel.bases"))
-        login = g.user["login"]
-        return job_redirect(start_job(f"Probar {mods} en una copia de {name}",
-                                      lambda job: run_tests(job, name, mods.split(","), login)),
+        return job_redirect(start_job(f"Actualizar y probar {mods} en {name}",
+                                      lambda job: update_with_tests(job, name, "-u", mods.split(","))),
                             url_for("panel.bases"))
     do_restart = request.form.get("restart") == "on"
 
@@ -3082,15 +3073,6 @@ def api_action(accion):
     mods = str(data.get("modulos", "")).replace(" ", "").strip(",").lower()
     if accion == "reiniciar":
         return api_job("Reiniciar Odoo (asistente)", odoo_restart)
-    if accion == "probar":
-        if not MODS_RE.match(mods) or mods == "all":
-            return jsonify(error="Indica los módulos a probar por su nombre técnico, separados por comas."), 400
-        db, error = api_db(data)
-        if error:
-            return jsonify(error=error), 400
-        login = g.user["login"]
-        return api_job(f"Probar {mods} en una copia de {db} (asistente)",
-                       lambda job: run_tests(job, db, mods.split(","), login))
     if accion in ("actualizar", "instalar"):
         if not MODS_RE.match(mods):
             return jsonify(error="Indica los módulos por su nombre técnico, separados por comas."), 400
@@ -3098,6 +3080,12 @@ def api_action(accion):
         db, error = api_db(data)
         if error:
             return jsonify(error=error), 400
+
+        if data.get("probar"):
+            if mods == "all":
+                return jsonify(error="Con --probar indica los módulos por su nombre técnico."), 400
+            return api_job(f"{accion.capitalize()} y probar {mods} en {db} (asistente)",
+                           lambda job: update_with_tests(job, db, flag, mods.split(",")))
 
         def run(job):
             odoo_exec(job, ["odoo", "-d", db, flag, mods, "--stop-after-init", "--no-http",

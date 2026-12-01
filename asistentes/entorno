@@ -16,10 +16,10 @@ USO = """Uso:
   entorno actualizar <modulo[,modulo...]>   actualiza módulos y reinicia Odoo
   entorno instalar <modulo[,modulo...]>     instala módulos y reinicia Odoo
                                             (con varias bases de datos: --bd <nombre>)
+                                            con --probar, ejecuta además las pruebas
+                                            automáticas de esos módulos
   entorno desinstalar <modulo[,modulo...]>  muestra qué se desinstalaría, con los
                                             módulos dependientes; con --confirmar, lo hace
-  entorno probar <modulo[,modulo...]>       ejecuta las pruebas automáticas de esos módulos
-                                            en una copia desechable de la base de datos
   entorno reiniciar                         reinicia Odoo (cambios solo de Python)
   entorno registro [lineas]                 últimas líneas del registro de Odoo
   entorno estado                            estado de Odoo y tus bases de datos
@@ -84,15 +84,18 @@ def main():
     args = sys.argv[1:]
     if not args or args[0] in ("-h", "--help", "ayuda"):
         print(USO)
-    elif args[0] in ("actualizar", "instalar", "probar") and len(args) in (2, 4):
-        bd = ""
-        if len(args) == 4:
-            if "--bd" not in args[1:]:
-                sys.exit(USO)
-            i = args.index("--bd")
-            bd = args[i + 1] if i + 1 < len(args) else ""
-            args = args[:i] + args[i + 2:]
-        run(args[0], {"modulos": args[1], "bd": bd})
+    elif args[0] in ("actualizar", "instalar") and len(args) >= 2:
+        rest, probar, bd = args[1:], False, ""
+        if "--probar" in rest:
+            probar = True
+            rest.remove("--probar")
+        if "--bd" in rest:
+            i = rest.index("--bd")
+            bd = "".join(rest[i + 1:i + 2])
+            rest = rest[:i] + rest[i + 2:]
+        if len(rest) != 1:
+            sys.exit(USO)
+        run(args[0], {"modulos": rest[0], "bd": bd, "probar": probar})
     elif args[0] == "desinstalar" and len(args) >= 2:
         rest, confirm, bd = args[1:], False, ""
         if "--confirmar" in rest:
