@@ -514,6 +514,47 @@ descripción de la solicitud: Datoo decide dónde queda cada cosa.
 - Mira un módulo reciente de Datoo parecido (por ejemplo `datoo_asesoria`)
   y sigue su estilo.
 
+## Prefijo de Datoo en todo lo que añadas
+
+Todo lo que un módulo `datoo_` añade a Odoo lleva nuestro prefijo, para no
+chocar con Odoo, OCA ni módulos de terceros.
+
+- **Modelos nuevos**: `_name` empieza por `datoo.` (por ejemplo
+  `datoo.hr.announcement`, `datoo.prl.plan`, `datoo.quality.audit`); no
+  `hr.announcement`, `prl.plan` ni `quality.audit`.
+- **Campos añadidos a modelos que no son del propio módulo** (`res.company`,
+  `res.partner`, `res.users`, `hr.employee`, `hr.attendance`,
+  `project.project`, `purchase.order`, `account.move`, `res.config.settings`,
+  los modelos `datoo.*` de otro módulo...): el nombre empieza por `datoo_`
+  (por ejemplo `datoo_site_latitude`, `datoo_invoice_reader`).
+- **Métodos añadidos a esos modelos ajenos**: `_datoo_...`, o `datoo_...` si
+  son públicos.
+- **No se renombran**: los modelos de informe `report.<módulo>.<plantilla>`
+  (Odoo exige ese nombre), los identificadores XML (ya llevan el nombre del
+  módulo), las rutas web y los campos de tus propios modelos `datoo.*`.
+- Si renombras algo ya escrito: cambia a la vez Python, vistas, datos,
+  seguridad (`ir.model.access.csv`, reglas), informes, los demás módulos que lo
+  usen, los servicios REST y el frontend React; busca después el nombre antiguo
+  en toda la carpeta y no dejes ninguno. Si el módulo no está en producción,
+  no hace falta migración: desinstálalo y vuelve a instalarlo en desarrollo.
+
+## Pruebas automáticas
+
+Todo módulo nuevo, y todo cambio de comportamiento en uno existente, lleva
+pruebas en su carpeta `tests/` (`TransactionCase` de Odoo, con
+`@tagged('post_install', '-at_install')` cuando dependan de otros módulos).
+
+- Cubre como mínimo: el flujo principal del módulo; los permisos (qué puede
+  hacer y qué no cada grupo o rol); y, si amplías o redefines algo de otro
+  módulo, que ese módulo sigue funcionando igual cuando tu opción está
+  desactivada.
+- Las pruebas no llaman a servicios externos (IA, correo, agentes): se
+  sustituyen con `unittest.mock.patch`.
+- Ejecútalas antes de dar el trabajo por hecho y antes de solicitar el paso a
+  producción, y di el resultado tal cual, también si alguna falla. Pide a la
+  persona que las lance si tú no puedes ejecutarlas desde tu sesión.
+- Una solicitud de paso a producción sin pruebas se devuelve «a corregir».
+
 ## Deja siempre el cambio funcionando y a la vista
 
 La persona espera ver lo que pide en cuanto terminas. Después de cada cambio,
@@ -1340,7 +1381,10 @@ si crea módulos nuevos, si modifica módulos existentes y si reutiliza módulos
 y que habrá que instalar en producción. Si crea un módulo nuevo, valora si lo que hace podría
 haberse resuelto ampliando uno existente, y si sigue la estructura de los módulos de Datoo
 (nombre datoo_<área>, autor Datoo, licencia LGPL-3, versión 16.0.x.y.z, carpetas models, views,
-security). Después, qué módulos toca y de qué tipo es el cambio: modelo de datos (campos, tablas), permisos y
+security). Comprueba el prefijo de Datoo: modelos nuevos con nombre datoo.*, y
+campos y métodos añadidos a modelos ajenos con prefijo datoo_; cita los que no lo cumplan.
+Indica si el cambio trae pruebas automáticas (carpeta tests) y qué cubren; su ausencia es
+motivo de «APTO CON OBSERVACIONES» como mínimo. Después, qué módulos toca y de qué tipo es el cambio: modelo de datos (campos, tablas), permisos y
 reglas de acceso, vistas, informes, lógica de negocio, datos, dependencias.
 
 RIESGOS
