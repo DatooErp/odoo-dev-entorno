@@ -18,6 +18,8 @@ USO = """Uso:
                                             (con varias bases de datos: --bd <nombre>)
   entorno desinstalar <modulo[,modulo...]>  muestra qué se desinstalaría, con los
                                             módulos dependientes; con --confirmar, lo hace
+  entorno probar <modulo[,modulo...]>       ejecuta las pruebas automáticas de esos módulos
+                                            en una copia desechable de la base de datos
   entorno reiniciar                         reinicia Odoo (cambios solo de Python)
   entorno registro [lineas]                 últimas líneas del registro de Odoo
   entorno estado                            estado de Odoo y tus bases de datos
@@ -82,7 +84,7 @@ def main():
     args = sys.argv[1:]
     if not args or args[0] in ("-h", "--help", "ayuda"):
         print(USO)
-    elif args[0] in ("actualizar", "instalar") and len(args) in (2, 4):
+    elif args[0] in ("actualizar", "instalar", "probar") and len(args) in (2, 4):
         bd = ""
         if len(args) == 4:
             if "--bd" not in args[1:]:

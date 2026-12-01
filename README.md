@@ -102,6 +102,12 @@ los módulos instalados que cambian y reinician Odoo. El panel anota hasta qué
 commit está al día cada base de datos; «Poner al día las bases de datos» hace
 solo esa actualización, y la restauración desde producción también la anota.
 
+**Pruebas automáticas.** `entorno probar <módulos>` (y «Probar» en Bases de
+datos) duplica la base de datos, instala o actualiza ahí los módulos con
+`--test-enable --test-tags /<módulo>`, informa de cuántas pruebas han pasado y
+borra la copia. La revisión automática de cada solicitud las ejecuta también.
+No hay navegador en el contenedor: los tours no funcionan.
+
 **Instrucciones por usuario.** En Usuarios, Datoo puede escribir indicaciones
 para el asistente de cada usuario (en qué trabaja, qué no debe tocar). Se
 añaden a las instrucciones generales en el `CLAUDE.md` y el `AGENTS.md` de su
