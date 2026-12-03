@@ -113,7 +113,8 @@ def configured() -> bool:
 # --- Órdenes --------------------------------------------------------------------------------------
 
 def claude_status() -> dict:
-    info = {"logged": False, "email": "", "plan": "", "login_url": "", "remote": "parada", "remote_url": ""}
+    info = {"logged": False, "email": "", "plan": "", "login_url": "", "remote": False, "remote_state": "parada",
+            "remote_url": ""}
     _, out = sh("claude", "auth", "status")
     found = re.search(r"\{.*\}", out, re.S)
     try:
@@ -133,17 +134,18 @@ def claude_status() -> dict:
                   else "1" if re.search(r"Choose \[1/2\].*:\s*$", last) else "")
         if answer:
             tmux("send-keys", "-t", "rc", answer, "Enter")
-            info["remote"] = "configurando"
+            info["remote_state"] = "configurando"
         elif "Connected" in text:
             found = re.search(r"https://claude\.ai/code\S*", text)
-            info.update(remote="conectada", remote_url=found.group(0) if found else "https://claude.ai/code")
+            info.update(remote=True, remote_state="conectada",
+                        remote_url=found.group(0) if found else "https://claude.ai/code")
         else:
-            info["remote"] = "arrancando"
+            info["remote_state"] = "arrancando"
     return info
 
 
 def codex_status() -> dict:
-    info = {"logged": False, "login_url": "", "login_code": "", "remote": "parada"}
+    info = {"logged": False, "login_url": "", "login_code": "", "remote": False, "remote_state": "parada"}
     info["logged"] = "Logged in" in sh("codex", "login", "status")[1]
     if not info["logged"]:
         text = pane("cxlogin") or ""
@@ -152,7 +154,7 @@ def codex_status() -> dict:
         if url and code:
             info.update(login_url=url.group(0), login_code=code.group(0))
     elif sh("pgrep", "-u", USER, "-f", "app-server --remote-control")[0] == 0:
-        info["remote"] = "conectada"
+        info.update(remote=True, remote_state="conectada")
     return info
 
 
@@ -296,7 +298,7 @@ def op_remote_start(args):
              quote(["claude", "remote-control", "--name", name, "--spawn=same-dir"]))
     for _ in range(8):
         time.sleep(1.5)
-        if claude_status()["remote"] == "conectada":
+        if claude_status()["remote"]:
             break
     return dict(op_status(args), tool=tool)
 

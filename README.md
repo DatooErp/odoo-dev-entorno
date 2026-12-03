@@ -112,7 +112,9 @@ compose de producción. Cada uno atiende solo en la red interna, en
 Bearer <secreto>`), con un secreto derivado del maestro (`agente.secret`,
 copiado a `conf/odoo.conf` como `datoo_agent_bridge_secret`) y del nombre de la
 base de datos. Órdenes: `status`, `prepare`, `unprepare`, `login_start`,
-`login_code`, `logout`, `run`, `stop`, `remote_start` y `remote_stop`. La
+`login_code`, `logout`, `run`, `stop`, `remote_start` y `remote_stop`. En `status`,
+`remote` es verdadero o falso y `remote_state` dice «parada», «arrancando»,
+«configurando» o «conectada». La
 sesión solo puede usar las herramientas del conector de la cola: no tiene
 consola, ficheros ni web. Una base de datos sin contenedor no tiene agente: su
 dirección no resuelve y Odoo muestra «agentes no disponibles».
