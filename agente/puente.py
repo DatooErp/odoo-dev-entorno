@@ -102,7 +102,7 @@ def quote(args) -> str:
 
 def restricted() -> list:
     home = seat().pw_dir
-    return ["claude", "--tools", "", "--strict-mcp-config", "--mcp-config", f"{home}/cola-mcp.json",
+    return ["claude", "--restricted", "--tools", "", "--strict-mcp-config", "--mcp-config", f"{home}/cola-mcp.json",
             "--allowedTools", f"mcp__{MCP}", "--append-system-prompt", SYSTEM]
 
 
