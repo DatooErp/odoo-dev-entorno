@@ -1,0 +1,5 @@
+# Lo que nadie puede cambiar en Codex: órdenes solo de lectura y sin red, sin escalar
+# permisos y sin búsqueda web.
+allowed_sandbox_modes = ["read-only"]
+allowed_approval_policies = ["never"]
+allowed_web_search_modes = ["disabled"]

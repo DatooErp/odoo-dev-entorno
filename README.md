@@ -102,6 +102,18 @@ los módulos instalados que cambian y reinician Odoo. El panel anota hasta qué
 commit está al día cada base de datos; «Poner al día las bases de datos» hace
 solo esa actualización, y la restauración desde producción también la anota.
 
+**Agente de la cola.** El servicio `agente` lleva Claude Code y Codex con una
+sola cuenta, para procesar la cola de trabajos de Odoo (`datoo_agent_job`). No
+tiene interfaz ni puertos publicados: Odoo lo maneja por `http://agente:7690`
+(`POST /` con `{"op", "args"}` y `Authorization: Bearer <secreto>`). Órdenes:
+`status`, `prepare` (dirección y clave del conector MCP de la cola),
+`unprepare`, `login_start`, `login_code`, `logout`, `run` (una pasada),
+`stop`, `remote_start` y `remote_stop` (sesión visible desde la aplicación de
+Claude o ChatGPT). La sesión solo puede usar las herramientas del conector: no
+tiene consola, ficheros ni web. El secreto se genera una vez en el servidor
+(`openssl rand -hex 32 > agente.secret; chmod 600 agente.secret`) y se copia a
+`conf/odoo.conf` como `datoo_agent_bridge_secret`.
+
 **Pruebas automáticas.** `entorno actualizar <módulos> --probar` (y
 «Actualizar y probar» en Bases de datos) actualiza los módulos en la base de
 datos de trabajo con `--test-enable --test-tags /<módulo>` e informa de cuántas
