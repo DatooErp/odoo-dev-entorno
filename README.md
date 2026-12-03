@@ -102,17 +102,20 @@ los módulos instalados que cambian y reinician Odoo. El panel anota hasta qué
 commit está al día cada base de datos; «Poner al día las bases de datos» hace
 solo esa actualización, y la restauración desde producción también la anota.
 
-**Agente de la cola.** El servicio `agente` lleva Claude Code y Codex con una
-sola cuenta, para procesar la cola de trabajos de Odoo (`datoo_agent_job`). No
-tiene interfaz ni puertos publicados: Odoo lo maneja por `http://agente:7690`
-(`POST /` con `{"op", "args"}` y `Authorization: Bearer <secreto>`). Órdenes:
-`status`, `prepare` (dirección y clave del conector MCP de la cola),
-`unprepare`, `login_start`, `login_code`, `logout`, `run` (una pasada),
-`stop`, `remote_start` y `remote_stop` (sesión visible desde la aplicación de
-Claude o ChatGPT). La sesión solo puede usar las herramientas del conector: no
-tiene consola, ficheros ni web. El secreto se genera una vez en el servidor
-(`openssl rand -hex 32 > agente.secret; chmod 600 agente.secret`) y se copia a
-`conf/odoo.conf` como `datoo_agent_bridge_secret`.
+**Agentes de la cola.** Un contenedor por base de datos, con Claude Code y
+Codex y una sola cuenta, para procesar la cola de trabajos de Odoo
+(`datoo_agent_job`). Se declaran en `agentes.conf` (una base de datos por
+línea) y `servidor/agentes` genera `docker-compose.agentes.yml`, crea los que
+faltan y quita los que sobran; no depende del panel, así que vale igual en un
+compose de producción. Cada uno atiende solo en la red interna, en
+`http://agente-<bd>:7690` (`POST /` con `{"op", "args"}` y `Authorization:
+Bearer <secreto>`), con un secreto derivado del maestro (`agente.secret`,
+copiado a `conf/odoo.conf` como `datoo_agent_bridge_secret`) y del nombre de la
+base de datos. Órdenes: `status`, `prepare`, `unprepare`, `login_start`,
+`login_code`, `logout`, `run`, `stop`, `remote_start` y `remote_stop`. La
+sesión solo puede usar las herramientas del conector de la cola: no tiene
+consola, ficheros ni web. Una base de datos sin contenedor no tiene agente: su
+dirección no resuelve y Odoo muestra «agentes no disponibles».
 
 **Pruebas automáticas.** `entorno actualizar <módulos> --probar` (y
 «Actualizar y probar» en Bases de datos) actualiza los módulos en la base de

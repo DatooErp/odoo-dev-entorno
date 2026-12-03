@@ -149,32 +149,10 @@ services:
       # root puede leerlo; los puestos no.
       - ./terminal.secret:/run/terminal.secret:ro
 
-  # Agente de la cola de trabajos de Odoo (datoo_agent_job): Claude Code y Codex
-  # sin modificar, con una sola cuenta para toda la cola. Sin interfaz y sin
-  # puertos publicados: lo maneja Odoo (la pantalla «Conexión del agente» de la
-  # app) por el puente http://agente:7690, con el secreto de ./agente.secret,
-  # que Odoo conoce por su fichero de configuración. No ve el código, la base
-  # de datos ni Docker: solo llega a Odoo y a internet.
-  agente:
-    build: ./agente
-    image: odoo-dev-agente
-    container_name: odoo-dev-agente
-    # Nombre con el que el agente aparece en la aplicación de ChatGPT.
-    hostname: ${ENV_HOSTNAME:-odoo-dev}-agente
-    restart: unless-stopped
-    init: true
-    mem_limit: 2g
-    pids_limit: 400
-    cap_drop:
-      - ALL
-    cap_add:
-      - SETUID
-      - SETGID
-    security_opt:
-      - no-new-privileges
-    volumes:
-      - odoo-dev-agente-home:/home/agente
-      - ./agente.secret:/run/agente.secret:ro
+  # Agentes de la cola de trabajos de Odoo (datoo_agent_job): un contenedor por
+  # base de datos, definidos en docker-compose.agentes.yml, que genera
+  # servidor/agentes a partir de agentes.conf. Sin ese fichero no hay agentes y
+  # Odoo muestra «agentes no disponibles».
 
   # Túnel de Cloudflare. Las rutas están en ./cloudflared/config.yml.
   cloudflared:
@@ -193,7 +171,6 @@ networks:
     internal: true
 
 volumes:
-  odoo-dev-agente-home:
   odoo-dev-data:
   odoo-dev-pgdata:
   odoo-dev-backups:

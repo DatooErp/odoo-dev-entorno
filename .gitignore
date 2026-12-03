@@ -16,3 +16,6 @@ __pycache__/
 *.log
 copias-drive.conf
 agente.secret
+agentes/
+agentes.conf
+docker-compose.agentes.yml

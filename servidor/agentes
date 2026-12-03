@@ -1,0 +1,86 @@
+#!/bin/bash
+# Levanta un contenedor de agente de la cola por cada base de datos de agentes.conf.
+#
+# Se ejecuta en el servidor del compose, como root, cada vez que cambia la lista:
+#   servidor/agentes            aplica agentes.conf (crea los que falten y quita los que sobren)
+#   servidor/agentes --ver      muestra qué hay y qué habría, sin cambiar nada
+#
+# agentes.conf: una base de datos por línea (# para comentarios). Vacío o inexistente: ningún
+# agente, y Odoo mostrará «agentes no disponibles» en todas las bases de datos.
+#
+# Por cada base de datos:
+#   - servicio agente-<nombre> (el nombre con guiones en vez de otros signos), solo en la red
+#     interna del compose, sin puertos publicados;
+#   - su carpeta propia (la cuenta que se conecte), en un volumen que NO se borra al quitarlo;
+#   - su secreto, derivado del maestro (agente.secret) y del nombre de la base de datos, de modo
+#     que el agente de una base de datos no acepta órdenes hechas para otra.
+# Odoo conoce el maestro por su configuración (datoo_agent_bridge_secret) y calcula el mismo
+# secreto: HMAC-SHA256(maestro, nombre de la base de datos), en hexadecimal.
+set -eu
+cd "$(dirname "$0")/.."
+CONF=agentes.conf; OUT=docker-compose.agentes.yml; DIR=agentes
+PROJECT=$(grep -m1 '^name:' docker-compose.yml | awk '{print $2}'); PROJECT=${PROJECT:-$(basename "$PWD")}
+slug() { printf %s "$1" | tr 'A-Z' 'a-z' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g'; }
+
+[ -s agente.secret ] || { umask 077; openssl rand -hex 32 > agente.secret; echo "Secreto maestro creado en agente.secret: cópialo a conf/odoo.conf (datoo_agent_bridge_secret)."; }
+MASTER=$(cat agente.secret)
+DBS=$( [ -f "$CONF" ] && sed -E 's/#.*//; s/[[:space:]]+//g' "$CONF" | grep -E '^[a-z0-9][a-z0-9_.-]{0,62}$' | sort -u || true )
+
+if [ "${1:-}" = "--ver" ]; then
+    echo "En agentes.conf: ${DBS:-ninguna}" | tr '\n' ' '; echo
+    docker ps -a --filter "name=${PROJECT}-agente-" --format '{{.Names}}  {{.Status}}'
+    exit 0
+fi
+
+mkdir -p "$DIR"; chmod 700 "$DIR"
+{
+    echo "# Generado por servidor/agentes a partir de agentes.conf. No editar a mano."
+    echo "services:"
+    for db in $DBS; do
+        s=$(slug "$db")
+        ( umask 077; printf %s "$db" | openssl dgst -sha256 -hmac "$MASTER" -r | cut -d' ' -f1 > "$DIR/$s.secret" )
+        cat <<YAML
+  agente-$s:
+    build: ./agente
+    image: ${PROJECT}-agente
+    container_name: ${PROJECT}-agente-$s
+    hostname: \${ENV_HOSTNAME:-$PROJECT}-agente-$s
+    restart: unless-stopped
+    init: true
+    mem_limit: 2g
+    pids_limit: 400
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETGID]
+    security_opt: [no-new-privileges]
+    environment:
+      - AGENTE_DB=$db
+    volumes:
+      - ${PROJECT}-agente-$s:/home/agente
+      - ./$DIR/$s.secret:/run/agente.secret:ro
+YAML
+    done
+    [ -n "$DBS" ] || echo "  {}"
+    echo "volumes:"
+    for db in $DBS; do echo "  ${PROJECT}-agente-$(slug "$db"):"; done
+    [ -n "$DBS" ] || echo "  {}"
+} > "$OUT.new"
+mv "$OUT.new" "$OUT"
+# Secretos de bases de datos que ya no están en la lista
+for f in "$DIR"/*.secret; do
+    [ -e "$f" ] || continue
+    keep=0; for db in $DBS; do [ "$(basename "$f" .secret)" = "$(slug "$db")" ] && keep=1; done
+    [ $keep = 1 ] || rm -f "$f"
+done
+# El compose carga siempre los dos ficheros
+grep -q '^COMPOSE_FILE=' .env 2>/dev/null || echo "COMPOSE_FILE=docker-compose.yml:$OUT" >> .env
+
+if [ -n "$DBS" ]; then
+    docker compose build -q $(for db in $DBS; do echo "agente-$(slug "$db")"; done | head -1)
+    docker compose up -d --remove-orphans $(for db in $DBS; do echo "agente-$(slug "$db")"; done)
+fi
+# Contenedores de agentes que sobran (su volumen, con la cuenta conectada, se conserva)
+for c in $(docker ps -a --filter "name=${PROJECT}-agente" --format '{{.Names}}'); do
+    keep=0; for db in $DBS; do [ "$c" = "${PROJECT}-agente-$(slug "$db")" ] && keep=1; done
+    [ $keep = 1 ] || { docker rm -f "$c" >/dev/null && echo "Quitado $c."; }
+done
+echo "Agentes activos: ${DBS:-ninguno}" | tr '\n' ' '; echo
