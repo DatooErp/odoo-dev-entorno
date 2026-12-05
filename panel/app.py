@@ -279,11 +279,18 @@ class Job:
         self.id = secrets.token_hex(6)
         self.title, self.user = title, user
         self.status, self.lines = "en curso", collections.deque(maxlen=3000)
+        self.count = 0  # líneas escritas en total; self.lines solo guarda las últimas
         self.started, self.ended, self.note = now(), "", ""
 
     def log(self, text):
         for line in str(text).splitlines() or [""]:
             self.lines.append(line)
+            self.count += 1
+
+    def since(self, start):
+        """Líneas escritas a partir de la número start (contando todas, no solo las guardadas)."""
+        lines = list(self.lines)
+        return lines[max(0, start - (self.count - len(lines))):]
 
 
 def start_job(title, fn, user=None):
@@ -992,7 +999,7 @@ def build_frontends(job, name, wt, u):
     mods = [m for m in mods if os.path.isfile(os.path.join(wt[0], m, "frontend", "package.json"))]
     for m in mods:
         job.log(f"Compilando el frontend de {m} (la primera vez tarda unos minutos)...")
-        start = len(job.lines)
+        start = job.count
         build = "umask 002; npm ci --no-audit --no-fund && npm run build"
         try:
             if SANDBOX_LOCAL:  # solo para las pruebas del panel
@@ -1005,7 +1012,7 @@ def build_frontends(job, name, wt, u):
                 stream_exec(job, ASSIST_CONTAINER, ["sh", "-c", build], u,
                             f"/workspace/revision/{name}/codigo/{m}/frontend")
         except RuntimeError:
-            tail = " | ".join(list(job.lines)[start:][-8:])
+            tail = " | ".join(job.since(start)[-8:])
             raise RuntimeError(f"El frontend de {m} no compila sobre main más esta solicitud. "
                                f"Corrige el error y vuelve a solicitar. Final de la compilación: {tail}")
         git("add", "-A", "--", f"{m}/static/app", wt=wt)
@@ -1458,13 +1465,13 @@ def update_with_tests(job, db, flag, mods):
     """Actualiza o instala módulos en la base de datos de trabajo ejecutando a la
     vez sus pruebas automáticas. Las pruebas de Odoo se deshacen al terminar
     (cada una corre en una transacción que no se confirma)."""
-    start, code_ok = len(job.lines), True
+    start, code_ok = job.count, True
     try:
         odoo_exec(job, ["odoo", "-d", db, flag, ",".join(mods), "--stop-after-init", "--no-http",
                         "--workers=0", "--max-cron-threads=0"] + test_args(mods))
     except RuntimeError:
         code_ok = False
-    ok, text = test_summary(list(job.lines)[start:], mods, code_ok)
+    ok, text = test_summary(job.since(start), mods, code_ok)
     job.log("Pruebas: " + text)
     odoo_restart(job)
     if not ok:
@@ -1505,18 +1512,18 @@ def review_request(job, sid, base, name, wt):
                    "--stop-after-init", "--no-http", "--workers=0", "--max-cron-threads=0"]
             cmd += test_args(update + install)
             cmd += (["-u", ",".join(update)] if update else []) + (["-i", ",".join(install)] if install else [])
-            start = len(job.lines)
+            start = job.count
             if update or install:
                 code_ok = True
                 try:
                     stream_exec(job, ODOO_CONTAINER, cmd, "odoo", "/")
                 except RuntimeError:
                     code_ok = False
-                ok, tests = test_summary(list(job.lines)[start:], update + install, code_ok)
+                ok, tests = test_summary(job.since(start), update + install, code_ok)
                 result = (("CORRECTA: Odoo ha instalado o actualizado sin errores." if ok else
                            "FALLIDA: la instalación, la actualización o las pruebas han fallado.")
                           + f" Pruebas automáticas: {tests}")
-                log = "\n".join(list(job.lines)[start:][-160:])
+                log = "\n".join(job.since(start)[-160:])
             else:
                 result = "No aplicable: los módulos tocados no están instalados en la base de datos de la empresa."
             result += (f" Actualizados: {', '.join(update) or 'ninguno'}. Instalados: {', '.join(install) or 'ninguno'}."
@@ -3221,8 +3228,8 @@ def api_job_status(jid):
     job = JOBS.get(jid)
     if not job or job.user != g.user["login"]:
         return jsonify(error="Tarea desconocida."), 404
-    lines, start = list(job.lines), request.args.get("desde", 0, type=int)
-    return jsonify(estado=job.status, lineas=lines[start:], total=len(lines))
+    start = request.args.get("desde", 0, type=int)
+    return jsonify(estado=job.status, lineas=job.since(start), total=job.count)
 
 
 @bp.route("/api/asistente/registro")
