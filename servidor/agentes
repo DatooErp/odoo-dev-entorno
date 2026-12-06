@@ -38,7 +38,9 @@ mkdir -p "$DIR"; chmod 700 "$DIR"
     echo "services:"
     for db in $DBS; do
         s=$(slug "$db")
-        ( umask 077; printf %s "$db" | openssl dgst -sha256 -hmac "$MASTER" -r | cut -d' ' -f1 > "$DIR/$s.secret" )
+        # A un fichero nuevo y con cambio de nombre: el anterior puede ser de root (ver más abajo)
+        ( umask 077; printf %s "$db" | openssl dgst -sha256 -hmac "$MASTER" -r | cut -d' ' -f1 > "$DIR/$s.secret.new" )
+        mv -f "$DIR/$s.secret.new" "$DIR/$s.secret"
         cat <<YAML
   agente-$s:
     build: ./agente
@@ -76,6 +78,13 @@ grep -q '^COMPOSE_FILE=' .env 2>/dev/null || echo "COMPOSE_FILE=docker-compose.y
 
 if [ -n "$DBS" ]; then
     docker compose build -q $(for db in $DBS; do echo "agente-$(slug "$db")"; done | head -1)
+    # El puente corre como root dentro del contenedor, pero sin privilegios para saltarse los
+    # permisos: solo lee su secreto si el fichero es de root. Si este guion no lo ejecuta root
+    # (un usuario del grupo docker), se cambia el dueño desde un contenedor de la misma imagen.
+    if [ "$(id -u)" != 0 ]; then
+        docker run --rm --entrypoint chown -v "$PWD/$DIR:/a" "${PROJECT}-agente" 0:0 \
+            $(for db in $DBS; do echo "/a/$(slug "$db").secret"; done)
+    fi
     docker compose up -d --remove-orphans $(for db in $DBS; do echo "agente-$(slug "$db")"; done)
 fi
 # Contenedores de agentes que sobran (su volumen, con la cuenta conectada, se conserva)
