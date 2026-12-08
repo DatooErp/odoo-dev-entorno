@@ -1103,6 +1103,23 @@ def create_install_request(user, title, description):
                 json.dumps(state), report, "SOLO INSTALACIÓN", now()))
 
 
+def mark_in_production(sol):
+    """Una solicitud ya está en producción: sus módulos nuevos y los existentes que pedía
+    instalar pasan a contar como «lo que producción tiene» en las bases de datos de quien
+    la hizo, y dejan de salir como pendientes de instalar en las solicitudes siguientes."""
+    state = json.loads(sol["estado"] or "null") or {}
+    owner = sql("SELECT * FROM users WHERE id=?", (sol["user_id"],), one=True)
+    dbs = set(state.get("reutilizados") or {}) | set(user_dbs(owner) if owner else [])
+    for db in dbs:
+        row = sql("SELECT modules FROM lineas_base WHERE db=?", (db,), one=True)
+        if not row:
+            continue
+        added = set(state.get("nuevos") or []) | {i["name"] for i in (state.get("reutilizados") or {}).get(db, [])}
+        # Solo lo que esa base de datos tiene instalado de verdad
+        merged = sorted(set(json.loads(row["modules"])) | (added & installed_modules(db)))
+        sql("UPDATE lineas_base SET modules=? WHERE db=?", (json.dumps(merged), db))
+
+
 def withdraw_request(sol, status, user_login):
     """Cierra una solicitud que no va a pasar tal cual y retira su rama."""
     sql("UPDATE solicitudes SET status=? WHERE id=?", (status, sol["id"]))
@@ -2748,12 +2765,8 @@ def request_status():
             git("push", "--quiet", "origin", "--delete", sol["branch"], check=False)
         except Exception:
             pass
-    if status == "en producción":  # lo reutilizado ya está en producción: deja de contar como pendiente
-        for db, items in ((json.loads(sol["estado"] or "null") or {}).get("reutilizados") or {}).items():
-            row = sql("SELECT modules FROM lineas_base WHERE db=?", (db,), one=True)
-            if row:
-                merged = sorted(set(json.loads(row["modules"])) | {i["name"] for i in items})
-                sql("UPDATE lineas_base SET modules=? WHERE db=?", (json.dumps(merged), db))
+    if status == "en producción":
+        mark_in_production(sol)
     audit(session["user"], f"Solicitud {request.form.get('id')} marcada como {status}", result="correcto")
     return redirect(url_for("panel.requests_page"))
 
