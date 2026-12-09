@@ -1291,12 +1291,37 @@ def bring_main(job, u):
         git("bundle", "create", os.path.join(path, "main.bundle"), "refs/remotes/origin/main")
         os.chmod(os.path.join(path, "main.bundle"), 0o664)
         job.log(f"Incorporando main a {DEV_BRANCH}...")
-        code, out = sandbox(["sh", "-c", f"git fetch --quiet {inner}/main.bundle "
-                             "+refs/remotes/origin/main:refs/remotes/origin/main "
-                             "&& git merge --no-edit refs/remotes/origin/main"], u, timeout=300)
+        # Los compilados de los frontends (static/app) se generan: en la carpeta común
+        # suelen estar sin confirmar y main trae los suyos, así que git se negaría a
+        # pisarlos. Se apartan, se hace el merge y se reponen encima: desarrollo sigue
+        # viendo su propio compilado. Un conflicto solo en compilados tampoco cuenta.
+        script = f"""
+git fetch --quiet {inner}/main.bundle +refs/remotes/origin/main:refs/remotes/origin/main || exit 1
+dirs=$(git status --porcelain --untracked-files=all | cut -c4- | grep -o '^[^/ ]*/static/app/' | sort -u)
+if [ -n "$dirs" ]; then
+  tar cf {inner}/compilados.tar $dirs || exit 1
+  git checkout -q -- $dirs 2>/dev/null
+  git clean -fdq -- $dirs
+fi
+rc=0
+if ! git merge --no-edit refs/remotes/origin/main; then
+  conflicts=$(git diff --name-only --diff-filter=U)
+  if [ -n "$conflicts" ] && ! echo "$conflicts" | grep -qv '/static/app/'; then
+    for f in $conflicts; do
+      if git checkout --theirs -- "$f" 2>/dev/null; then git add -- "$f"; else git rm -q -f -- "$f"; fi
+    done
+    git -c core.editor=true commit -q --no-edit || rc=1
+  else
+    rc=1
+  fi
+  [ $rc = 0 ] || git merge --abort
+fi
+[ -f {inner}/compilados.tar ] && tar xf {inner}/compilados.tar
+exit $rc
+"""
+        code, out = sandbox(["sh", "-c", script], u, timeout=300)
         job.log(out.strip()[-1500:])
         if code != 0:
-            sandbox(["git", "merge", "--abort"], u)
             raise RuntimeError("main no se puede incorporar automáticamente: hay conflictos o cambios "
                                "sin confirmar en los mismos ficheros.")
     finally:
