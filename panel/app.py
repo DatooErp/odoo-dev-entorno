@@ -1300,8 +1300,9 @@ git fetch --quiet {inner}/main.bundle +refs/remotes/origin/main:refs/remotes/ori
 dirs=$(git status --porcelain --untracked-files=all | cut -c4- | grep -o '^[^/ ]*/static/app/' | sort -u)
 if [ -n "$dirs" ]; then
   tar cf {inner}/compilados.tar $dirs || exit 1
-  git checkout -q -- $dirs 2>/dev/null
-  git clean -fdq -- $dirs
+  # De uno en uno: si un directorio es entero nuevo (sin nada en git), un único
+  # checkout con todos fallaría y no repondría ninguno.
+  for d in $dirs; do git checkout -q -- "$d" 2>/dev/null; git clean -fdq -- "$d"; done
 fi
 rc=0
 if ! git merge --no-edit refs/remotes/origin/main; then
