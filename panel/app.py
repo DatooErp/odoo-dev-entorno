@@ -1316,9 +1316,13 @@ if ! git merge --no-edit refs/remotes/origin/main; then
   fi
   [ $rc = 0 ] || git merge --abort
 fi
-[ -f {inner}/compilados.tar ] && tar xf {inner}/compilados.tar
+[ -f {inner}/compilados.tar ] && tar xmf {inner}/compilados.tar --no-same-permissions --no-overwrite-dir
 exit $rc
 """
+        if not SANDBOX_LOCAL:
+            # Lo que crea un puesto no siempre deja escribir a los demás (carpetas sin
+            # permiso de grupo): se iguala antes, como root y sin ejecutar git.
+            cexec(["chmod", "-R", "g+rwX", "/workspace/datoov16"], u="root", timeout=300)
         code, out = sandbox(["sh", "-c", script], u, timeout=300)
         job.log(out.strip()[-1500:])
         if code != 0:
