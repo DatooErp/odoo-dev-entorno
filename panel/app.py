@@ -1321,8 +1321,12 @@ exit $rc
 """
         if not SANDBOX_LOCAL:
             # Lo que crea un puesto no siempre deja escribir a los demás (carpetas sin
-            # permiso de grupo): se iguala antes, como root y sin ejecutar git.
-            cexec(["chmod", "-R", "g+rwX", "/workspace/datoov16"], u="root", timeout=300)
+            # permiso de grupo) y el merge no podría tocarlo. Cada puesto abre lo suyo:
+            # root no puede, el contenedor de asistentes no tiene privilegios.
+            for row in sql("SELECT DISTINCT slot FROM users WHERE slot IS NOT NULL AND slot<>''"):
+                cexec(["sh", "-c", "find /workspace/datoov16 -user $(id -u) ! -perm -g+w ! -type l "
+                       "-not -path '*/node_modules/*' -exec chmod g+w {} + 2>/dev/null; true"],
+                      u=f"u{row['slot']}", timeout=300)
         code, out = sandbox(["sh", "-c", script], u, timeout=300)
         job.log(out.strip()[-1500:])
         if code != 0:
