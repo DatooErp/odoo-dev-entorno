@@ -570,6 +570,44 @@ pruebas en su carpeta `tests/` (`TransactionCase` de Odoo, con
 - La revisión automática de cada solicitud ejecuta también las pruebas.
 - Una solicitud de paso a producción sin pruebas se devuelve «a corregir».
 
+## Lo que ven los empleados (usuarios básicos)
+
+Los usuarios básicos son los que solo usan la parte de empleado: quien entra
+por la app de empleado («Mi App» o equivalente), por el portal, o con los
+roles de menos permisos (solo asistencia, operario, encargado de obra). Ven
+lo suyo y poco más, y no deben ver información sensible ni datos de más.
+
+Cada vez que un cambio añada o modifique lo que ve o recibe un usuario
+básico, avisa a la persona ANTES de darlo por hecho. Cuenta como tal: un dato
+nuevo en una pantalla, tarjeta, listado, informe, PDF, aviso o correo que
+ellos ven; un campo nuevo en la respuesta de un servicio (API) que usa su
+app, aunque la pantalla no lo pinte todavía; un permiso, una regla de acceso
+o un `sudo()` que les abra registros; y una pantalla o menú nuevos a su
+alcance.
+
+- El aviso va aparte y a la vista, no perdido en el resumen: «Aviso: los
+  empleados van a ver…». Di qué dato es, en qué pantalla o servicio, qué
+  usuarios lo verán (rol o grupo) y si es solo lo suyo o también lo de otras
+  personas.
+- Es información sensible, y si aparece pides confirmación expresa antes de
+  seguir: salarios, nóminas, costes y precios (coste por hora, márgenes,
+  importes de obra, de compras o de facturas); datos personales de otros
+  trabajadores (DNI, teléfono o dirección particulares, cuenta bancaria,
+  fecha de nacimiento); salud, bajas y reconocimientos médicos; sanciones y
+  amonestaciones de otros; evaluaciones; contratos y documentos de RR. HH.;
+  datos de clientes y proveedores que no necesiten para su trabajo.
+- Da lo mínimo: solo los campos que la pantalla necesita, no el registro
+  entero. Un servicio para empleados devuelve una lista cerrada de campos;
+  nunca `read()` sin lista de campos ni todos los campos de un modelo.
+- Si un servicio lo usan a la vez empleados y responsables, lo sensible se
+  quita en el servidor según quién pregunta. Ocultarlo solo en la pantalla no
+  vale: el dato sigue viajando.
+- Con `sudo()` el servidor deja de aplicar los permisos del usuario: filtra
+  tú por el empleado que pregunta y dilo en el aviso.
+- Añade una prueba que entre como usuario básico y compruebe que NO recibe lo
+  sensible, además de que sí recibe lo suyo.
+- Si dudas de si un dato es sensible o de si un rol es básico, pregunta.
+
 ## Deja siempre el cambio funcionando y a la vista
 
 La persona espera ver lo que pide en cuanto terminas. Después de cada cambio,
@@ -1418,7 +1456,11 @@ haberse resuelto ampliando uno existente, y si sigue la estructura de los módul
 security). Comprueba el prefijo de Datoo: modelos nuevos con nombre datoo.*, y
 campos y métodos añadidos a modelos ajenos con prefijo datoo_; cita los que no lo cumplan.
 Indica si el cambio trae pruebas automáticas (carpeta tests) y qué cubren; su ausencia es
-motivo de «APTO CON OBSERVACIONES» como mínimo. Después, qué módulos toca y de qué tipo es el cambio: modelo de datos (campos, tablas), permisos y
+motivo de «APTO CON OBSERVACIONES» como mínimo. Si el cambio añade o modifica lo que ven o
+reciben los empleados o usuarios básicos (app de empleado, portal, roles de menos permisos:
+pantallas, servicios, permisos, sudo()), enuméralo bajo el título «LO QUE VEN LOS EMPLEADOS»
+y señala cualquier dato sensible (salarios, costes, datos personales o de salud de otros,
+sanciones) o cualquier dato que se envíe de más. Después, qué módulos toca y de qué tipo es el cambio: modelo de datos (campos, tablas), permisos y
 reglas de acceso, vistas, informes, lógica de negocio, datos, dependencias.
 
 RIESGOS
